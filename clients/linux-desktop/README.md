@@ -4,13 +4,15 @@ A floating push-to-talk panel for the standard Freefall 0.3.0 Linux engine. This
 
 ![Freefall Desktop setup screen](panel.png)
 
-## Upgrading from 0.1.0 through 0.1.5
+## Upgrading from 0.1.0 through 0.1.6
+
+Version 0.1.7 shows the model's closing answer, lists what a dry run would have done, and names the mode in Activity. It needs the r4 X11 client: select **Update X11 client** once after installing it. Named-app requests wait for that update.
 
 Version 0.1.6 retries the speech packages once, so a single lost download no longer ends the setup. It changes nothing for an installation whose setup is complete.
 
 Version 0.1.5 fixes local voice setup on networks that advertise IPv6 without a working connection. Setup could wait on the speech model download until it timed out. The downloads now try IPv4 first and keep IPv6 as the fallback.
 
-Version 0.1.4 prevents simultaneous X11 updates from building two clients for the same directory. An existing r3 launcher is reused.
+Version 0.1.4 prevents simultaneous X11 updates from building two clients for the same directory. It reuses an existing launcher of the same revision.
 
 Quit the running app, install the new package over the previous one and reopen **Freefall Desktop**. The app reuses your model, voice installation and preferences. There is no need to uninstall the previous version.
 
@@ -18,7 +20,7 @@ On X11, select **Update X11 client → Build and test**. The upstream AppImage's
 
 The repair downloads the [release source](https://github.com/walidboulanouar/freefall/tree/8fc22dd0255aebf05d1aa777dd2920ebdcdd472a). Only files in the packaged manifest are extracted, after their Git blob hashes and sizes match. The two updated MIT source files from this fork, runner.rs and session.rs, are verified by SHA-256 and then substituted before compilation. It builds the X11-only target with Cargo's locked dependencies from crates.io. The Debian package depends on GCC and libc development headers. The repair can use an installed Rust 1.98 or later. Otherwise it verifies rustup-init against the pinned SHA-256 from [rust-lang/docker-rust](https://github.com/rust-lang/docker-rust/blob/master/stable/debian/12/Dockerfile) and uses a temporary Rust 1.98.1 toolchain with separate Cargo and rustup directories. The build does not edit shell profiles. Temporary build files are removed when the job returns.
 
-Native tests cover redraw delays, timeouts, immediate errors, monitor selection and the supported field command format. An offline demo must report a verified engine and a successful simulated action before the candidate is installed at `~/.local/share/freefall-desktop/x11-0.3.0-r3`. The original AppImage installation stays intact. The updated client runs on X11 only. It does not enable Wayland on those systems. If a download or build fails, check Activity and retry after resolving the error.
+Native tests cover redraw delays, timeouts, immediate errors, monitor selection and the supported field command format. An offline demo must report a verified engine and a successful simulated action before the candidate is installed at `~/.local/share/freefall-desktop/x11-0.3.0-r4`. The original AppImage installation stays intact. The updated client runs on X11 only. It does not enable Wayland on those systems. If a download or build fails, check Activity and retry after resolving the error.
 
 For an independent microphone check, select the input in **Settings**, choose **Test mic → Start test** and speak for five seconds. Activity shows a local transcript. The test never sends a command. This works even before repairing the engine.
 
@@ -26,7 +28,7 @@ For an independent microphone check, select the input in **Settings**, choose **
 
 Keep a blank Xed window visible. Choose **Dry run**, enter `xed` as the target, then type “Describe the editor window”. For a private session the client waits up to four seconds for the selected process to redraw, checks which monitor contains its visible window, and submits the command only after a valid frame. A failed capture never switches to full-screen sharing. If Activity shows NoTargetWindow, check the app name, workspace, minimisation and the app’s accessibility support. A generic screen recording message in earlier builds could mean the app window was not ready.
 
-Try **Act in app** only after a successful named dry run. This mode needs exposed accessibility controls. It cannot type into every app or send unrestricted keyboard input. Voice recognition is independent. If the first pass finds no words, the local recogniser retries with a less restrictive speech threshold. Use **Settings → Test mic** to verify your input before issuing live requests.
+Try **Act in app** only after a successful named dry run. This mode needs exposed accessibility controls. It cannot type into every app, use keyboard shortcuts or move the pointer. Text is inserted at the cursor and does not replace what is there, so place the cursor first. Voice recognition is independent. If the first pass finds no words, the local recogniser retries with a less restrictive speech threshold. Use **Settings → Test mic** to verify your input before issuing live requests.
 
 ## Reviewing text in Xed
 
@@ -39,7 +41,7 @@ This preview applies only to engine confirmation requests in verified private se
 Open the Debian package with your package installer or run the following from the download directory.
 
 ```sh
-sudo apt install ./freefall-desktop_0.1.6_amd64.deb
+sudo apt install ./freefall-desktop_0.1.7_amd64.deb
 ```
 
 Launch **Freefall Desktop** from the application menu as your normal user.

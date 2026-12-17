@@ -303,7 +303,7 @@ class Desktop(Floating):
         elif not rt.ENGINE.is_file():
             self.status("Set up Freefall", "Install local voice and the engine, or use Run for text only.")
         elif compat.update_available(rt.ENGINE) and compat.previous(rt.ROOT).is_file():
-            self.status("Typing review update", "Update X11 to review text insertions in a named app.")
+            self.status("X11 client update", "Update X11 to work in a named app and to see its answers.")
         elif not rt.voice_ready():
             self.status("Ready to type", "Add local voice to use the microphone.")
         else:
@@ -526,8 +526,9 @@ class Desktop(Floating):
             self.expand()
             if all(" ok=true" in line for line in value.splitlines()):
                 # Acknowledgements alone say nothing about the visible effect.
-                value = ("Preview only. Nothing was clicked or typed." if j.mode == "dry-run"
-                         else f"The engine reported success. Check {j.target} to confirm.")
+                value = "" if j.mode == "dry-run" else f"The engine reported success. Check {j.target} to confirm."
+            if j.mode == "dry-run" and not j.demo:
+                value = (value + "\nPreview only. Nothing was clicked or typed.").strip()
             self.append(self.entry_for(j, "Result", value))
             self.entry.clear()
             self.status("Task finished","See Activity for the response.")

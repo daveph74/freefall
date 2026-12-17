@@ -310,15 +310,19 @@ def summary(code, data):
         raise RuntimeError("Text insertion was not approved. Check the request and try again.")
     if any(s.startswith("log: confirm false:") for s in lines):
         raise RuntimeError("Freefall blocked an action it could not offer for review.")
+    if "background mode on Linux acts on elements only" in data:
+        raise RuntimeError("This needs shortcuts or the pointer. Act in app only presses buttons and adds text.\n"
+                           "Place the cursor where the text should go, then ask to type the exact words. Text is added at the cursor.")
     errors = [s for s in lines if re.search(
         r"ok=false|stopped:|brain error|first capture sent no frame|confirm false|^error:", s)]
     if code or errors:
         useful = errors or [line for line in lines if not line.startswith(("brain python:", "brain listening", "note:"))]
         raise RuntimeError("\n".join((useful or lines)[-4:])[-900:] or f"Engine exited with status {code}.")
     speech = [s[5:] for s in lines if s.startswith("say: ")]
+    plan = ["Would run: " + s[6:] for s in lines if s.startswith("plan: ")]
     results = [s for s in lines if " ok=true" in s]
-    if speech:
-        return "\n".join(speech)
+    if speech or plan:
+        return "\n".join(speech + plan)
     if results:
         return "\n".join(results[-5:])
     return "\n".join(lines[-3:]) or "No response from the engine."

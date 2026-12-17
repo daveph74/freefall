@@ -187,6 +187,24 @@ fn full_screen_dry_run_plans_and_posts_nothing() {
 }
 
 #[test]
+fn the_closing_answer_and_the_dry_run_plan_are_kept() {
+    let cmds = json!([
+        {"cmd_id": "c1", "line": "type \"hello\"", "frame_seq": 1, "mode": "dry-run"},
+        {"cmd_id": "c2", "line": "click 640 360", "frame_seq": 99, "mode": "dry-run"},
+        {"cmd_id": "c3", "line": "note \"thinking\"", "mode": "dry-run"},
+        {"cmd_id": "c4", "line": "done \"A blank editor.\\nNo text.\"", "mode": "dry-run"},
+        {"cmd_id": "c5", "line": "done \"A blank editor.\\nNo text.\"", "mode": "dry-run"},
+    ]);
+    let (mut c, mut brain, _h) = session(Mode::DryRun, false);
+    assert!(c.capture_once().unwrap());
+    brain.expect("media");
+    brain.expect("media.frame.meta");
+    command(&mut brain, &mut c, cmds);
+    assert_eq!(c.planned, ["type \"hello\""], "only what would have run");
+    assert_eq!(c.said, ["A blank editor.\nNo text."], "once, and no notes");
+}
+
+#[test]
 fn confirmations_are_denied_and_queries_never_read_other_apps() {
     let (mut c, mut brain, h) = session(Mode::DryRun, false);
     assert_eq!(c.cfg.confirm, ConfirmPolicy::Deny);

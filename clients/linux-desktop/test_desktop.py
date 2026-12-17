@@ -192,6 +192,22 @@ class Runtime(unittest.TestCase):
         self.assertLess(len(first), 88)  # longer first lines are hidden on the panel
         self.assertIn(line, rest)
 
+    def test_summary_shows_the_answer_and_the_plan(self):
+        out = "c_1 ok=true\nc_2 ok=true\nplan: type #8 \"Alpha\"\nplan: press cmd+s\nsay: Line one\nsay: Line two"
+        self.assertEqual(rt.summary(0, out),
+                         "Line one\nLine two\nWould run: type #8 \"Alpha\"\nWould run: press cmd+s")
+        self.assertEqual(rt.summary(0, "c_1 ok=true\nsay: A blank editor."), "A blank editor.")
+
+    def test_keyboard_refusal_is_explained(self):
+        out = ("task 1 stopped: Task stopped: command failed or denied\n"
+               "c_1 ok=false bad_command: background mode on Linux acts on elements only (press #N)\nerror: task stopped")
+        with self.assertRaises(RuntimeError) as raised:
+            rt.summary(1, out)
+        first, _, rest = str(raised.exception).partition("\n")
+        self.assertEqual(first, "This needs shortcuts or the pointer. Act in app only presses buttons and adds text.")
+        self.assertLess(len(first), 88)
+        self.assertIn("at the cursor", rest)
+
     def test_command_data_and_timeout_polling(self):
         result=self.job.command([sys.executable,"-c","import sys,time;time.sleep(.25);print(len(sys.stdin.buffer.read()))"],data=b"a"*100000)
         self.assertEqual(result,"100000")
@@ -420,7 +436,7 @@ class Panel(unittest.TestCase):
                 ("task", "dry-run", "xed", acks,
                  "Dry run · xed\nRequest · Type Alpha\nResult · Preview only. Nothing was clicked or typed."),
                 ("task", "dry-run", "", "A blank editor.",
-                 "Dry run · Entire screen\nRequest · Type Alpha\nResult · A blank editor."),
+                 "Dry run · Entire screen\nRequest · Type Alpha\nResult · A blank editor.\nPreview only. Nothing was clicked or typed."),
                 ("task", "background", "xed", acks,
                  "Act in app · xed\nRequest · Type Alpha\nResult · The engine reported success. Check xed to confirm.")):
             with self.subTest(mode=mode, value=value):

@@ -2,16 +2,25 @@
 
 ## Second machine (Mint 21.1, X11, glibc 2.35), evening of 17 December
 
-A first install: this machine had no package, settings or voice model. Package **0.1.5** is installed, with engine **0.3.0**, launcher **x11-0.3.0-r3/AppRun** and Whisper base.en. **0.1.6** only adds a download retry during setup, so it needs no reinstall here.
+A first install: this machine had no package, settings or voice model. Package **0.1.6** is installed. The **0.1.7** candidate and its launcher **x11-0.3.0-r4/AppRun** are built and tested. Its installation needs the user's password.
 
 | Fault found | Fix |
 | --- | --- |
 | The network advertises IPv6 that does not work. pip and the Hugging Face client waited for every IPv6 address to time out, and the model download was stuck for 10 minutes. | `net.py` tries IPv4 first and keeps IPv6 as the fallback (0.1.5). |
-| One live setup ended with "from versions: none" for `huggingface-hub`. It did not recur in five later runs, so the cause is unconfirmed. A lost index request fits. | The package step is retried once (0.1.6). |
+| One live setup ended with "from versions: none" for `huggingface-hub`. It did not recur, so the cause is unconfirmed. A lost index request fits. | The package step is retried once (0.1.6). |
+| A closed app and a dry run both read as something else ("no app with a window…", "ok=true"). | Plain messages, and Activity names the mode (0.1.6). |
+| The client dropped the model's closing `done "…"` answer, so "Describe the editor window" returned nothing. Dry runs never showed their plan. | The client keeps both and the panel shows them (0.1.7, r4). |
+| A plan with shortcuts or the pointer is refused in **Act in app**, with a cryptic error. The refusal is upstream's rule and stays. | The message explains it (0.1.7). |
 
-Checked here: the setup, the engine demo, speech recognition with a synthetic voice, and that Ctrl + Space can be grabbed. In an isolated Xephyr display with real Xed and a local scripted model, capture worked, a dry run changed nothing, and a two-line insertion opened the review dialog with the right text. The dialog timed out and nothing was inserted.
+Verified with ChatGPT through Codex and real Xed on this desktop, read back through AT-SPI:
 
-Still open: the physical microphone, holding Ctrl + Space, **Insert once**, and any run with a real model. The engine refuses Codex while its folder is group-writable, which is what npm leaves with umask 002. Install it with `(umask 022; npm install -g @openai/codex)`. Keep the engine's trust check.
+- Typed request for Alpha and Bravo on separate lines: the review timed out and Xed stayed empty. Repeated with **Insert once**, Xed held exactly `Alpha\nBravo`.
+- Dry runs returned a correct description and a plan, and the document did not change.
+- The user's microphone works on the Jabra headset. base.en heard "Type Alpha and Bravo" as "Time Alpha and Brahma", so transcripts need a check.
+
+The panel was driven through its own widgets, and **Insert once** was clicked by script at the user's request. Codex needs `(umask 022; npm install -g @openai/codex)`: the engine refuses a group-writable folder. Keep that check.
+
+Still open: a spoken request carried through to an insertion in one run, adding to text at a chosen place, and apps other than Xed.
 
 ## First machine
 

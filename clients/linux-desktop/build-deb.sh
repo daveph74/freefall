@@ -13,7 +13,7 @@ mkdir -p "$stage/DEBIAN" "$prefix/bin" "$share/applications" "$share/icons/hicol
 chmod 755 "$stage"
 cat > "$stage/DEBIAN/control" <<'CONTROL'
 Package: freefall-desktop
-Version: 0.1.6
+Version: 0.1.7
 Section: utils
 Priority: optional
 Architecture: amd64
@@ -50,4 +50,4 @@ from panel import logo
 app = QApplication([])
 assert logo(128).save(sys.argv[1])
 ICON
-dpkg-deb --root-owner-group -Zxz --build "$stage" "${1:-freefall-desktop_0.1.6_amd64.deb}"
+dpkg-deb --root-owner-group -Zxz --build "$stage" "${1:-freefall-desktop_0.1.7_amd64.deb}"

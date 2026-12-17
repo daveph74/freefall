@@ -312,8 +312,12 @@ pub fn run_with_output(
             r.error.as_deref().unwrap_or_default()
         ));
     }
-    for s in &c.said {
-        output(format!("say: {s}"));
+    for line in &c.planned {
+        output(format!("plan: {line}"));
+    }
+    // One prefix per line: a reader of this output keeps every line of it.
+    for line in c.said.iter().flat_map(|s| s.lines()) {
+        output(format!("say: {line}"));
     }
     if c.stopped() {
         output("stopped: Esc pressed twice".into());

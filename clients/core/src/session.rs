@@ -152,6 +152,18 @@ impl Drop for Review {
     }
 }
 
+/// The answer in a closing `done "..."` line. Nothing is posted for it, so
+/// without this the person never sees a model's reply that is not a `say`.
+fn closing_answer(line: &str) -> Option<String> {
+    let rest = line.trim().strip_prefix("done")?;
+    if !rest.starts_with(char::is_whitespace) {
+        return None;
+    }
+    let rest = rest.trim();
+    let text = serde_json::from_str::<String>(rest).unwrap_or_else(|_| rest.to_string());
+    (!text.trim().is_empty()).then_some(text)
+}
+
 pub struct Client<T: Transport> {
     #[cfg(target_os = "linux")]
     pub(crate) desktop_request: Option<String>,
@@ -186,6 +198,8 @@ pub struct Client<T: Transport> {
     /// Local-only notes (never sent to the brain or a model).
     pub log: Vec<String>,
     pub said: Vec<String>,
+    /// Lines a dry run accepted and did not run.
+    pub planned: Vec<String>,
     pub labels: Vec<String>,
     pub results: Vec<CommandResult>,
     /// Local Windows diagnostics, kept separate from the session log and wire results.
@@ -222,6 +236,7 @@ impl<T: Transport> Client<T> {
             monitor: None,
             log: Vec::new(),
             said: Vec::new(),
+            planned: Vec::new(),
             labels: Vec::new(),
             results: Vec::new(),
             refusals: Vec::new(),
@@ -651,6 +666,16 @@ impl<T: Transport> Client<T> {
     fn execute(&mut self, c: &WireCommand) -> CommandResult {
         let outcome = self.run(c);
         let at = self.now();
+        if outcome.is_ok() {
+            if let Some(text) = closing_answer(&c.line)
+                && !self.said.contains(&text)
+            {
+                self.said.push(text);
+            }
+            if self.cfg.mode == Mode::DryRun && lines::parse(&c.line).is_ok_and(|l| l.posts_input()) {
+                self.planned.push(c.line.clone());
+            }
+        }
         match outcome {
             Ok(observed) => CommandResult {
                 cmd_id: c.cmd_id.clone(),
@@ -960,6 +985,15 @@ mod tests {
         for unsupported in ["press #8 (field)", "type #8 \"x\" (button)",
                             "type #8 \"x\" (field) (held: ctrl)", "type #8 \"x\" press enter (field)"] {
             assert!(review_text(unsupported).is_none());
+        }
+    }
+
+    #[test]
+    fn closing_answer_reads_only_done_lines() {
+        assert_eq!(closing_answer(r#"done "Two \"words\"""#).as_deref(), Some("Two \"words\""));
+        assert_eq!(closing_answer("done plain words").as_deref(), Some("plain words"));
+        for none in ["done", r#"done """#, r#"say "hi""#, r#"note "x""#, "donext \"x\""] {
+            assert_eq!(closing_answer(none), None, "{none}");
         }
     }
 
