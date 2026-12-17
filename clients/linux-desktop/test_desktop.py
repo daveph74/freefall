@@ -192,6 +192,25 @@ class Runtime(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError,"compiler|checksum"):
                 compat.toolchain(self.job,rt.ROOT)
 
+    def test_overlapping_repairs_share_one_build(self):
+        engine = rt.ROOT / "engine" / "AppRun"
+        engine.parent.mkdir()
+        engine.touch()
+        def overlapping_download(job, url, archive):
+            with patch.object(compat, "download") as second_download:
+                with self.assertRaisesRegex(RuntimeError, "already running"):
+                    compat.build(self.job, rt.ROOT, engine, self.fail)
+                second_download.assert_not_called()
+            raise InterruptedError("stop test build")
+
+        with patch.object(compat, "wayland", return_value=False), \
+             patch.object(compat, "download", side_effect=overlapping_download):
+            # An interrupted build must release the lock for a later attempt.
+            for _ in range(2):
+                with self.assertRaisesRegex(InterruptedError, "stop test build"):
+                    compat.build(self.job, rt.ROOT, engine, self.fail)
+        self.assertFalse(compat.launcher(rt.ROOT).exists())
+
     def test_update_keeps_previous_full_screen_only(self):
         engine = rt.ROOT/"engine-0.3.0/AppRun"
         engine.parent.mkdir()

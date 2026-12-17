@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """Optional user-local X11 build for older GNU/Linux systems. Never replace libc."""
+import fcntl
 import hashlib
 import json
 import os
@@ -142,6 +143,20 @@ def build(job, root, engine, test):
         raise RuntimeError("This repair requires an X11 session. Choose X11 at login and retry.")
     if not engine.is_file():
         raise RuntimeError("Install Freefall first.")
+    # Separate panel instances and command-line repairs share this directory.
+    # The kernel releases its lock even if the updater is terminated.
+    fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise RuntimeError("An X11 client update is already running. Wait for it to finish.") from None
+        return _build_locked(job, root, engine, test)
+    finally:
+        os.close(fd)
+
+
+def _build_locked(job, root, engine, test):
     dest = launcher(root)
     if dest.is_file():
         return test(dest)
