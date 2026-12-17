@@ -2,13 +2,23 @@
 # SPDX-License-Identifier: GPL-3.0-only
 import array
 import math
-import os
 import sys
 import threading
 from PyQt5.QtCore import Qt, QTimer, QProcess, QSettings, pyqtSignal, QLockFile, QStandardPaths
 from PyQt5.QtGui import QIcon
-from PyQt5.QtWidgets import (QSizePolicy, QApplication, QCheckBox, QComboBox, QLineEdit, QMenu,
-    QMessageBox, QPlainTextEdit, QStackedWidget, QSystemTrayIcon, QWidget)
+from PyQt5.QtWidgets import (
+    QSizePolicy,
+    QApplication,
+    QCheckBox,
+    QComboBox,
+    QLineEdit,
+    QMenu,
+    QMessageBox,
+    QPlainTextEdit,
+    QStackedWidget,
+    QSystemTrayIcon,
+    QWidget,
+)
 
 import runtime as rt
 import compat
@@ -35,12 +45,14 @@ MODES = ("dry-run", "background", "drive")
 
 
 def drive_notice(target, model):
-    return (f"App: {target}\nModel: {model}\n\n"
-            "The model sees this app's window. Clicks, scrolling, typing and shortcuts go to this app only, "
-            "and stop if another window comes in front.\n"
-            "Sending, deleting, paying and closing windows ask you first, every time.\n\n"
-            "Stop: press Esc twice.\nTake over: move the mouse or press a key.\n\n"
-            "This lasts until Freefall closes or you choose another app.")
+    return (
+        f"App: {target}\nModel: {model}\n\n"
+        "The model sees this app's window. Clicks, scrolling, typing and shortcuts go to this app only, "
+        "and stop if another window comes in front.\n"
+        "Sending, deleting, paying and closing windows ask you first, every time.\n\n"
+        "Stop: press Esc twice.\nTake over: move the mouse or press a key.\n\n"
+        "This lasts until Freefall closes or you choose another app."
+    )
 
 
 class Desktop(Floating):
@@ -92,10 +104,17 @@ class Desktop(Floating):
         mark.setPixmap(logo(27))
         self.badge = label("Demo", "tag")
         self.options = button("Settings", lambda: self.page_to(1), "flat")
-        self.home.addLayout(row(mark, label("Freefall", "brand"), None,
-                                self.badge, self.options,
-                                button("–", self.shrink, "flat", "Compact mode"),
-                                button("×", self.close, "flat", "Quit")))
+        self.home.addLayout(
+            row(
+                mark,
+                label("Freefall", "brand"),
+                None,
+                self.badge,
+                self.options,
+                button("–", self.shrink, "flat", "Compact mode"),
+                button("×", self.close, "flat", "Quit"),
+            )
+        )
         self.pulse = Pulse()
         self.home.addWidget(self.pulse)
         self.title = label("", "title", True)
@@ -134,7 +153,7 @@ class Desktop(Floating):
 
     def build_settings(self):
         s = self.settings
-        s.addLayout(row(label("Settings","brand"), None, button("Done", self.save, "run")))
+        s.addLayout(row(label("Settings", "brand"), None, button("Done", self.save, "run")))
         s.addWidget(label("SCREEN MODEL", "caption"))
         self.provider = QComboBox()
         self.provider.addItems(list(rt.PROVIDERS))
@@ -166,7 +185,7 @@ class Desktop(Floating):
         self.auto = QCheckBox("Start dry run on release")
         self.read = QCheckBox("Speak responses with eSpeak NG")
         for name, check in [("shortcut", self.global_key), ("auto", self.auto), ("read", self.read)]:
-            check.setChecked(self.prefs.value(name, name=="shortcut", type=bool))
+            check.setChecked(self.prefs.value(name, name == "shortcut", type=bool))
             s.addWidget(check)
         self.keyinfo = label("")
         self.keyinfo.setWordWrap(True)
@@ -186,8 +205,9 @@ class Desktop(Floating):
         self.input_device.clear()
         self.input_device.addItem("Microphone · System default", "")
         try:
-            listing = subprocess.run(["pactl", "list", "short", "sources"], timeout=1,
-                                     capture_output=True, text=True, check=True).stdout
+            listing = subprocess.run(
+                ["pactl", "list", "short", "sources"], timeout=1, capture_output=True, text=True, check=True
+            ).stdout
             for line in listing.splitlines():
                 fields = line.split()
                 if len(fields) >= 2 and not fields[1].endswith(".monitor"):
@@ -205,8 +225,15 @@ class Desktop(Floating):
         icon = label("")
         icon.setPixmap(logo(30))
         self.small_stop = button("Stop", self.stop, "stop")
-        self.mini.addLayout(row(icon, self.small_status, self.small_mic, self.small_stop,
-                                button("↗",self.expand,"flat","Open command panel")))
+        self.mini.addLayout(
+            row(
+                icon,
+                self.small_status,
+                self.small_mic,
+                self.small_stop,
+                button("↗", self.expand, "flat", "Open command panel"),
+            )
+        )
 
     def talk_button(self, text):
         b = button(text, style="mic", tip="Hold to record. Release to transcribe.")
@@ -224,12 +251,14 @@ class Desktop(Floating):
         self.key.clear()
         self.key.setVisible(vendor in rt.KEYS)
         self.model.setVisible(vendor != "fake")
-        self.model.setText(self.prefs.value("model-"+vendor, model))
-        self.hint.setText({
-            "fake":"A simulated screen and a scripted response. No account or API key needed.",
-            "chatgpt":"Uses your installed Codex CLI. Run codex login first. Leave the model blank for the plan default.",
-            "ollama":"Start Ollama and pull the vision model shown above. Check your server configuration before sharing."
-        }.get(vendor, "Use a vision model. The key stays in memory. A matching environment variable works too."))
+        self.model.setText(self.prefs.value("model-" + vendor, model))
+        self.hint.setText(
+            {
+                "fake": "A simulated screen and a scripted response. No account or API key needed.",
+                "chatgpt": "Uses your installed Codex CLI. Run codex login first. Leave the model blank for the plan default.",
+                "ollama": "Start Ollama and pull the vision model shown above. Check your server configuration before sharing.",
+            }.get(vendor, "Use a vision model. The key stays in memory. A matching environment variable works too.")
+        )
         self.badge.setText("Demo" if vendor == "fake" else name.split(" ·")[0])
         self.mode.setCurrentIndex(0)
         self.target.clear()
@@ -238,8 +267,8 @@ class Desktop(Floating):
         vendor = self.spec().split(":")[0]
         self.prefs.setValue("microphone", self.input_device.currentData())
         self.prefs.setValue("provider", self.provider.currentText())
-        self.prefs.setValue("model-"+vendor, self.model.text().strip())
-        for name,check in [("shortcut",self.global_key),("auto",self.auto),("read",self.read)]:
+        self.prefs.setValue("model-" + vendor, self.model.text().strip())
+        for name, check in [("shortcut", self.global_key), ("auto", self.auto), ("read", self.read)]:
             self.prefs.setValue(name, check.isChecked())
         self.prefs.sync()
         self.apply_shortcut()
@@ -259,7 +288,9 @@ class Desktop(Floating):
                 self.hotkey = Shortcut(self.hot_start, self.release)
                 self.keyinfo.setText("Ctrl + Space is registered on X11.")
             except Exception:
-                self.keyinfo.setText("Global shortcut unavailable. Use Hold to talk on Wayland or if Ctrl + Space is taken.")
+                self.keyinfo.setText(
+                    "Global shortcut unavailable. Use Hold to talk on Wayland or if Ctrl + Space is taken."
+                )
 
     def page_to(self, index):
         self.compact = index == 2
@@ -271,8 +302,10 @@ class Desktop(Floating):
         self.setFixedSize(348 if self.compact else 448, 88 if self.compact else 636)
         if index == 1:
             self.sources()
-            self.setup_info.setText("Speech runs locally with Whisper base.en. Recordings stay in memory. "
-                                    "Only the final command goes to Freefall.")
+            self.setup_info.setText(
+                "Speech runs locally with Whisper base.en. Recordings stay in memory. "
+                "Only the final command goes to Freefall."
+            )
             self.check.setEnabled(rt.ENGINE.is_file())
             self.mic_test.setEnabled(rt.voice_ready())
             self.install_btn.setEnabled(not rt.voice_ready() or not rt.ENGINE.exists())
@@ -280,8 +313,10 @@ class Desktop(Floating):
         screen = QApplication.screenAt(self.pos()) or QApplication.primaryScreen()
         r = screen.availableGeometry()
         if self.isVisible():
-            self.move(max(r.left(), min(self.x(), r.right()-self.width()+1)),
-                      max(r.top(), min(self.y(), r.bottom()-self.height()+1)))
+            self.move(
+                max(r.left(), min(self.x(), r.right() - self.width() + 1)),
+                max(r.top(), min(self.y(), r.bottom() - self.height() + 1)),
+            )
 
     def shrink(self):
         self.page_to(2)
@@ -302,9 +337,17 @@ class Desktop(Floating):
         elif state == "working":
             mic = "Please wait…"
         self.mic.setText(mic)
-        self.mic.setToolTip("Hold to record. Release to transcribe." if rt.voice_ready() else "Install the local speech model")
-        short = {"Set up Freefall":"Set up", "Opening mic…":"Opening…", "Task finished":"Finished",
-                 "Review your request":"Review", "Starting Freefall":"Working…", "Setting up":"Installing"}
+        self.mic.setToolTip(
+            "Hold to record. Release to transcribe." if rt.voice_ready() else "Install the local speech model"
+        )
+        short = {
+            "Set up Freefall": "Set up",
+            "Opening mic…": "Opening…",
+            "Task finished": "Finished",
+            "Review your request": "Review",
+            "Starting Freefall": "Working…",
+            "Setting up": "Installing",
+        }
         self.small_status.setText(short.get(title, title.split()[0]))
         self.detail.setText(text)
         self.pulse.state = state
@@ -321,35 +364,45 @@ class Desktop(Floating):
         elif not rt.voice_ready():
             self.status("Ready to type", "Add local voice to use the microphone.")
         else:
-            hint = "Hold Ctrl + Space or the microphone button." if self.hotkey else "Hold the microphone button while speaking."
+            hint = (
+                "Hold Ctrl + Space or the microphone button."
+                if self.hotkey
+                else "Hold the microphone button while speaking."
+            )
             self.status("Ready to listen", hint)
 
         self.lock(False)
         if not self.log:
-            self.history.setPlainText("Demo uses a simulated screen. Choose a model in Settings to work with a real app."
-                                      if self.spec()=="fake:demo" else "No tasks yet. Dry run previews actions without clicking.")
+            self.history.setPlainText(
+                "Demo uses a simulated screen. Choose a model in Settings to work with a real app."
+                if self.spec() == "fake:demo"
+                else "No tasks yet. Dry run previews actions without clicking."
+            )
 
     def lock(self, busy):
         for w in [self.fix, self.options, self.entry, self.go, self.mode, self.target]:
             w.setEnabled(not busy)
-        for w in [self.mic,self.small_mic]:
+        for w in [self.mic, self.small_mic]:
             w.setEnabled(not busy or self.recorder is not None)
         self.stopper.setVisible(busy)
         self.small_stop.setVisible(busy)
         self.small_mic.setVisible(not busy or self.recorder is not None)
         self.small_mic.setText("Hold" if rt.voice_ready() else "Set up")
-        if not busy and self.spec()=="fake:demo":
+        if not busy and self.spec() == "fake:demo":
             self.mode.setEnabled(False)
             self.target.setEnabled(False)
 
     def repair(self):
         if self.job or self.recorder:
             return
-        if ask(self, "Update X11 client?",
-               "Build the capture and text review changes with verified Freefall source from GitHub and locked dependencies from crates.io. "
-               "If needed, download a temporary compiler from rust-lang.org. Allow several minutes and 2.5 GB of temporary space. "
-               "The new client must pass an offline demo. System glibc and the original engine stay unchanged.",
-               "Build and test"):
+        if ask(
+            self,
+            "Update X11 client?",
+            "Build the capture and text review changes with verified Freefall source from GitHub and locked dependencies from crates.io. "
+            "If needed, download a temporary compiler from rust-lang.org. Allow several minutes and 2.5 GB of temporary space. "
+            "The new client must pass an offline demo. System glibc and the original engine stay unchanged.",
+            "Build and test",
+        ):
             self.start("repair", lambda j: j.repair())
 
     def diagnose(self):
@@ -369,7 +422,7 @@ class Desktop(Floating):
         desc = "Download and verify the upstream Freefall 0.3.0 Linux engine from GitHub if missing."
         if voice:
             desc += " Install faster-whisper in an isolated Python environment from PyPI and download base.en from Hugging Face. Allow about 1 GB of free space."
-        if ask(self,"Set up Freefall on this computer?", desc, "Install"):
+        if ask(self, "Set up Freefall on this computer?", desc, "Install"):
             self.start("install", lambda j: j.install(voice))
 
     def hot_start(self):
@@ -377,13 +430,18 @@ class Desktop(Floating):
             self.record()
 
     def test_input(self):
-        if not ask(self, "Test this microphone?", "Speak for up to five seconds. The transcript will appear in Activity. It stays on this computer and will not run as a command.", "Start test"):
+        if not ask(
+            self,
+            "Test this microphone?",
+            "Speak for up to five seconds. The transcript will appear in Activity. It stays on this computer and will not run as a command.",
+            "Start test",
+        ):
             return
         self.save()
         self.record(test=True)
 
     def record(self, test=False):
-        if self.job or self.recorder or self.pages.currentIndex()==1 or QApplication.activeModalWidget():
+        if self.job or self.recorder or self.pages.currentIndex() == 1 or QApplication.activeModalWidget():
             return
         if not rt.voice_ready() or (not test and not rt.ENGINE.exists()):
             QTimer.singleShot(0, lambda: self.setup(True))
@@ -397,12 +455,12 @@ class Desktop(Floating):
         p.readyReadStandardOutput.connect(lambda: self.audio(p))
         p.errorOccurred.connect(lambda _: self.mic_error(p))
         p.finished.connect(lambda *_: self.mic_error(p))
-        params = ["--raw","--rate=16000","--channels=1","--format=s16le","--latency-msec=50"]
+        params = ["--raw", "--rate=16000", "--channels=1", "--format=s16le", "--latency-msec=50"]
         if self.input_device.currentData():
             params.append("--device=" + self.input_device.currentData())
         p.start("parec", params)
         self.lock(True)
-        self.status("Opening mic…","Waiting for the default input device.")
+        self.status("Opening mic…", "Waiting for the default input device.")
         self.timer.start(5000 if test else 30000)
 
     def audio(self, p):
@@ -416,12 +474,12 @@ class Desktop(Floating):
                 self.mic.setText("Microphone test")
             else:
                 self.status("Listening", "Release to transcribe locally. Maximum 30 seconds.", "listening")
-        values = array.array("h", data[:len(data)//2*2])
-        self.pulse.level = min(1., math.sqrt(sum(i*i for i in values)/max(1,len(values)))/3000)
+        values = array.array("h", data[: len(data) // 2 * 2])
+        self.pulse.level = min(1.0, math.sqrt(sum(i * i for i in values) / max(1, len(values))) / 3000)
         if len(self.pcm) >= 960000:
             self.release()
 
-    def mic_error(self,p):
+    def mic_error(self, p):
         if p is self.recorder:
             self.stop()
             self.expand()
@@ -467,8 +525,12 @@ class Desktop(Floating):
                 self.status("Check request", str(e))
                 return
             self.expand()
-            if not ask(self, "Let Freefall use your mouse and keyboard?", drive_notice(target, self.spec()),
-                       "Allow for " + target):
+            if not ask(
+                self,
+                "Let Freefall use your mouse and keyboard?",
+                drive_notice(target, self.spec()),
+                "Allow for " + target,
+            ):
                 return
             self.drive_ok = target
         try:
@@ -485,42 +547,57 @@ class Desktop(Floating):
                 info += "\n\nFreefall can interact with this app through accessibility. Check the target and request carefully."
             else:
                 info += "\n\nThe model will receive this view and request. Dry run does not click."
-            if not ask(self, "Allow app control?" if mode=="background" else "Share for a dry run?", info, "Continue"):
+            if not ask(
+                self, "Allow app control?" if mode == "background" else "Share for a dry run?", info, "Continue"
+            ):
                 return
             self.shrink()
-        self.start("task", lambda j: j.run(args,env), text, mode,
-                   "" if "--fake" in args else target, "--fake" in args)
+        self.start("task", lambda j: j.run(args, env), text, mode, "" if "--fake" in args else target, "--fake" in args)
 
     def start(self, kind, fn, request=None, mode="dry-run", target="", demo=False):
         if self.job:
             return
-        j = self.job = rt.Job(lambda k,v: self.event_received.emit(j,k,v))
+        j = self.job = rt.Job(lambda k, v: self.event_received.emit(j, k, v))
         j.request = request
         j.mode = mode
         j.target = target
         j.demo = demo
         self.lock(True)
-        self.status({"install":"Setting up","voice":"Transcribing","task":"Starting Freefall","check":"Testing setup","repair":"Repairing client","mic-test":"Testing microphone"}[kind],
-                    "Please wait. You can stop at any time.", "working")
+        self.status(
+            {
+                "install": "Setting up",
+                "voice": "Transcribing",
+                "task": "Starting Freefall",
+                "check": "Testing setup",
+                "repair": "Repairing client",
+                "mic-test": "Testing microphone",
+            }[kind],
+            "Please wait. You can stop at any time.",
+            "working",
+        )
+
         def work():
             try:
                 result = fn(j)
-                j.notify(kind,result)
+                j.notify(kind, result)
             except InterruptedError as e:
-                j.notify("cancel",str(e))
+                j.notify("cancel", str(e))
             except Exception as e:
-                j.notify("error",str(e))
+                j.notify("error", str(e))
+
         self.worker = threading.Thread(target=work, daemon=True)
         self.worker.start()
 
-    def receive(self,j,kind,value):
+    def receive(self, j, kind, value):
         if self.job is not j:
             return
-        if kind in ("permission","status"):
+        if kind in ("permission", "status"):
             if j.cancel.is_set():
                 return
             if kind == "permission":
-                j.accept = ask(self,"Allow Freefall to share?",value + "\nThe engine remembers accepted recipients.", "Allow")
+                j.accept = ask(
+                    self, "Allow Freefall to share?", value + "\nThe engine remembers accepted recipients.", "Allow"
+                )
                 j.answer.set()
             else:
                 self.detail.setText(value)
@@ -528,18 +605,18 @@ class Desktop(Floating):
         self.job = None
         self.reset()
         if kind == "cancel" or j.cancel.is_set():
-            self.status("Stopped","Check the target app for any completed actions.")
+            self.status("Stopped", "Check the target app for any completed actions.")
             return
-        if kind=="error":
+        if kind == "error":
             self.expand()
             first = value.partition("\n")[0]
             self.status("Couldn’t finish", first if 0 < len(first) < 88 else "See Activity for details.")
             self.append(self.entry_for(j, "Stopped", value) if j.request else value)
-        elif kind=="mic-test":
+        elif kind == "mic-test":
             self.expand()
             self.status("Microphone test", "See Activity for your local transcript.")
             self.append("Microphone test · " + value)
-        elif kind=="voice":
+        elif kind == "voice":
             if len(value) > self.entry.maxLength():
                 self.expand()
                 self.status("Command too long", "Try a shorter voice request.")
@@ -552,7 +629,7 @@ class Desktop(Floating):
                 self.expand()
                 self.status("Review your request", "Check the transcript before continuing.")
                 self.entry.setFocus()
-        elif kind=="task":
+        elif kind == "task":
             self.expand()
             if all(" ok=true" in line for line in value.splitlines()):
                 # Acknowledgements alone say nothing about the visible effect.
@@ -561,19 +638,19 @@ class Desktop(Floating):
                 value = (value + "\nPreview only. Nothing was clicked or typed.").strip()
             self.append(self.entry_for(j, "Result", value))
             self.entry.clear()
-            self.status("Task finished","See Activity for the response.")
+            self.status("Task finished", "See Activity for the response.")
             if self.read.isChecked() and rt.shutil.which("espeak-ng"):
                 self.speaker.start("espeak-ng", ["--stdin"])
                 self.speaker.write(value[:800].encode())
                 self.speaker.closeWriteChannel()
-        elif kind=="repair":
+        elif kind == "repair":
             self.expand()
-            self.status("X11 client ready","Client tests and offline demo passed. Try a named app in Dry run.")
+            self.status("X11 client ready", "Client tests and offline demo passed. Try a named app in Dry run.")
             self.append(value)
-        elif kind=="check":
+        elif kind == "check":
             self.status("Test complete", "See Activity for results. No microphone or screen was used.")
             self.append(value)
-        elif kind=="install":
+        elif kind == "install":
             self.apply_shortcut()
             self.reset()
             self.append("Setup complete. Select Update X11 client." if compat.needed(rt.ENGINE) else value)
@@ -583,8 +660,8 @@ class Desktop(Floating):
         view = "Simulated screen" if j.demo else j.target or "Entire screen"
         return f"{mode} · {view}\nRequest · {j.request}\n{outcome} · {value}"
 
-    def append(self,text):
-        self.log.insert(0,text)
+    def append(self, text):
+        self.log.insert(0, text)
         self.log = self.log[:12]
         self.history.setPlainText("\n\n".join(self.log))
 
@@ -604,13 +681,13 @@ class Desktop(Floating):
             self.reset()
         if self.job:
             self.job.cancel.set()
-            self.status("Stopping","Waiting for Freefall to close.")
+            self.status("Stopping", "Waiting for Freefall to close.")
         else:
-            self.status("Stopped","Ready for another request.")
+            self.status("Stopped", "Ready for another request.")
 
     def keyPressEvent(self, event):
-        if event.key()==Qt.Key_Escape:
-            if self.pages.currentIndex()==1:
+        if event.key() == Qt.Key_Escape:
+            if self.pages.currentIndex() == 1:
                 self.save()
             elif self.job or self.recorder or self.speaker.state():
                 self.stop()
@@ -619,7 +696,7 @@ class Desktop(Floating):
         else:
             super().keyPressEvent(event)
 
-    def closeEvent(self,event):
+    def closeEvent(self, event):
         self.stop()
         if self.worker and self.worker.is_alive():
             self.worker.join(3)
@@ -641,7 +718,7 @@ def main():
         return 1
     win = Desktop(QSettings("FreefallDesktop", "Preferences"))
     screen = app.primaryScreen().availableGeometry()
-    win.move(screen.center()-win.rect().center())
+    win.move(screen.center() - win.rect().center())
     win.show()
     return app.exec_()
 

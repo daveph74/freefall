@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """Freefall Desktop: local speech and the Linux engine."""
+
 from contextlib import ExitStack
 import hashlib
 import array
@@ -34,8 +35,12 @@ PROVIDERS = {
     "Gemini": "gemini:gemini-2.5-flash",
     "OpenRouter": "openrouter:anthropic/claude-haiku-4.5",
 }
-KEYS = {"openai": "OPENAI_API_KEY", "anthropic": "ANTHROPIC_API_KEY",
-        "gemini": "GEMINI_API_KEY", "openrouter": "OPENROUTER_API_KEY"}
+KEYS = {
+    "openai": "OPENAI_API_KEY",
+    "anthropic": "ANTHROPIC_API_KEY",
+    "gemini": "GEMINI_API_KEY",
+    "openrouter": "OPENROUTER_API_KEY",
+}
 
 
 DRIVE_SECONDS = 300  # a Drive task: clicks, typing and a pause for each approval
@@ -80,8 +85,13 @@ def request(text, provider, mode, target, key="", consent=False):
     for k in list(env):
         if k.startswith("FREEFALL_") or k in KEYS.values():
             env.pop(k)
-    env.update(FREEFALL_PROVIDER=provider, FREEFALL_DECIDER="local", FREEFALL_POINTER="off",
-               FREEFALL_CONFIRMATIONS="true", PYTHONUNBUFFERED="1")
+    env.update(
+        FREEFALL_PROVIDER=provider,
+        FREEFALL_DECIDER="local",
+        FREEFALL_POINTER="off",
+        FREEFALL_CONFIRMATIONS="true",
+        PYTHONUNBUFFERED="1",
+    )
     if target and not demo and not compat.wayland():
         env["FREEFALL_DESKTOP_ELEMENTS"] = "1"  # the client tells the model what Act in app can do
     if mode in ("background", "drive") and not compat.wayland():
@@ -114,6 +124,7 @@ def stop_group(p):
 
 class Job:
     """One cancellable job per window. Only the worker reaps its own processes."""
+
     def __init__(self, notify):
         self.request = None
         self.notify = notify
@@ -135,8 +146,9 @@ class Job:
                 source = stack.enter_context(os.fdopen(os.memfd_create("voice"), "w+b"))
                 source.write(data)
                 source.seek(0)
-            p = stack.enter_context(sp.Popen(args, cwd=cwd, stdin=source, env=env,
-                                    stdout=sp.PIPE, stderr=sp.PIPE, start_new_session=True))
+            p = stack.enter_context(
+                sp.Popen(args, cwd=cwd, stdin=source, env=env, stdout=sp.PIPE, stderr=sp.PIPE, start_new_session=True)
+            )
             try:
                 end = time.monotonic() + timeout
                 while True:
@@ -147,7 +159,7 @@ class Job:
                         break
                     except sp.TimeoutExpired:
                         if time.monotonic() > end:
-                            raise RuntimeError("Operation timed out.")
+                            raise RuntimeError("Operation timed out.") from None
                 if p.returncode:
                     reason = stderr.decode(errors="replace").strip() or out.strip()
                     raise RuntimeError(reason[-700:] or "Operation failed.")
@@ -160,29 +172,48 @@ class Job:
         if not ENGINE.is_file():
             with tempfile.TemporaryDirectory(dir=ROOT) as tmp:
                 image = Path(tmp) / "Freefall.AppImage"
-                for src in [Path.home()/".local/bin/freefall", Path.home()/"Downloads"/URL.split("/")[-1]]:
+                for src in [Path.home() / ".local/bin/freefall", Path.home() / "Downloads" / URL.split("/")[-1]]:
                     if src.is_file() and src.stat().st_size == 77621752:
                         shutil.copyfile(src, image)
                         if hashlib.sha256(image.read_bytes()).hexdigest() == DIGEST:
                             break
                 else:
                     self.notify("status", "Downloading Freefall 0.3.0…")
-                    self.command(["curl", "-fsSL", "--proto", "=https", "--retry", "2",
-                                  "--max-filesize", "80000000", "-o", str(image), URL])
+                    self.command(
+                        [
+                            "curl",
+                            "-fsSL",
+                            "--proto",
+                            "=https",
+                            "--retry",
+                            "2",
+                            "--max-filesize",
+                            "80000000",
+                            "-o",
+                            str(image),
+                            URL,
+                        ]
+                    )
                 if hashlib.sha256(image.read_bytes()).hexdigest() != DIGEST:
                     raise RuntimeError("Freefall checksum failed. Download discarded.")
                 self.notify("status", "Verified download. Unpacking…")
                 image.chmod(0o700)
                 self.command([str(image), "--appimage-extract"], cwd=tmp)
-                folder = Path(tmp)/"squashfs-root"
-                if not os.access(folder/"AppRun", os.X_OK):
+                folder = Path(tmp) / "squashfs-root"
+                if not os.access(folder / "AppRun", os.X_OK):
                     raise RuntimeError("Incomplete release. Missing AppRun.")
                 folder.rename(ENGINE.parent)
         if voice and not voice_ready():
             self.notify("status", "Installing local speech packages…")
             self.command(["/usr/bin/python3", "-m", "venv", str(VOICE.parents[1])])
-            packages = [str(VOICE), str(PIP), "install", "--disable-pip-version-check",
-                        "--only-binary=:all:", "faster-whisper==1.2.1"]
+            packages = [
+                str(VOICE),
+                str(PIP),
+                "install",
+                "--disable-pip-version-check",
+                "--only-binary=:all:",
+                "faster-whisper==1.2.1",
+            ]
             try:
                 self.command(packages, 1200)
             except RuntimeError:
@@ -191,7 +222,7 @@ class Job:
                 self.command(packages, 1200)
             self.notify("status", "Downloading Whisper base.en…")
             self.command([str(VOICE), str(WORKER), "prepare"], 1200)
-            (ROOT/"voice-ready").touch()
+            (ROOT / "voice-ready").touch()
         return "Ready. Hold to talk or type a command." if voice_ready() else "Ready for typed requests."
 
     def repair(self):
@@ -199,6 +230,7 @@ class Job:
             args, env = request("hi", "fake:demo", "dry-run", "")
             self.run(args, env, candidate=path)
             return "X11 client passed the offline demo."
+
         return compat.build(self, ROOT, ENGINE, trial)
 
     def diagnose(self):
@@ -222,8 +254,11 @@ class Job:
         out = self.command([str(VOICE), str(WORKER), "listen"], 90, data=pcm)
         if not out:
             seconds = len(pcm) / 32000
-            hint = ("Input is very quiet. Check the microphone and input volume."
-                    if peak < 650 else "Try Settings → Test mic and speak for a few seconds.")
+            hint = (
+                "Input is very quiet. Check the microphone and input volume."
+                if peak < 650
+                else "Try Settings → Test mic and speak for a few seconds."
+            )
             raise ValueError(f"No words recognised in {seconds:.1f} seconds. {hint}")
         return out
 
@@ -240,14 +275,13 @@ class Job:
                 raise RuntimeError("Select Update X11 client on the main panel.")
             # AppRun would otherwise reuse an unrelated server on the default port.
             with socket.socket() as probe:
-                probe.settimeout(.4)
+                probe.settimeout(0.4)
                 if probe.connect_ex(("127.0.0.1", 8765)) == 0:
                     raise RuntimeError("Port 8765 is in use. Close any running Freefall engine first.")
         # Upstream asks for new recipients only on a TTY. Keep that check intact.
         master, slave = pty.openpty()
         try:
-            p = sp.Popen(args, env=env, cwd=ROOT, stdin=slave, stdout=slave,
-                         stderr=slave, start_new_session=True)
+            p = sp.Popen(args, env=env, cwd=ROOT, stdin=slave, stdout=slave, stderr=slave, start_new_session=True)
         except BaseException:
             os.close(master)
             raise
@@ -260,7 +294,7 @@ class Job:
                 self.check()
                 if time.monotonic() > deadline:
                     raise RuntimeError("The engine timed out.")
-                if not select.select([master], [], [], .12)[0]:
+                if not select.select([master], [], [], 0.12)[0]:
                     if p.poll() is not None:
                         break
                     continue
@@ -278,7 +312,7 @@ class Job:
                     self.answer.clear()
                     self.accept = False
                     self.notify("permission", out.split("\n")[-1].split(PROMPT)[0])
-                    while not self.answer.wait(.1):
+                    while not self.answer.wait(0.1):
                         self.check()
                         if p.poll() is not None:
                             raise RuntimeError("Engine closed during approval.")
@@ -299,8 +333,9 @@ class Job:
                     transcript = transcript.replace(env[name], "[redacted]")
             if "brain not verified:" in transcript:
                 raise RuntimeError("Could not verify this engine. Close any other Freefall instance.")
-            if candidate is not None and not (code == 0 and "brain verified:" in transcript
-                                               and " ok=true" in transcript):
+            if candidate is not None and not (
+                code == 0 and "brain verified:" in transcript and " ok=true" in transcript
+            ):
                 if code:
                     summary(code, transcript)
                 raise RuntimeError("Could not verify the offline demo. Original engine retained.\n" + transcript[-500:])
@@ -311,7 +346,7 @@ class Job:
 
 
 def voice_ready():
-    return VOICE.exists() and (ROOT/"voice-ready").is_file()
+    return VOICE.exists() and (ROOT / "voice-ready").is_file()
 
 
 def summary(code, data):
@@ -326,18 +361,24 @@ def summary(code, data):
         raise RuntimeError("\n".join([hint] + details[-3:]))
     closed = re.search(r"^error: --private (.{1,40}): no app with a window", data, re.M)
     if closed:
-        raise RuntimeError(f"“{closed[1]}” is not open. Open it, check the name and try again.\n" + "\n".join(details[-1:]))
-    if any(s.startswith(("log: confirm false: desktop text review", "log: confirm false: desktop review"))
-           for s in lines):
+        raise RuntimeError(
+            f"“{closed[1]}” is not open. Open it, check the name and try again.\n" + "\n".join(details[-1:])
+        )
+    if any(
+        s.startswith(("log: confirm false: desktop text review", "log: confirm false: desktop review")) for s in lines
+    ):
         raise RuntimeError("That step was not approved, so it did not run. Check the request and try again.")
     if "stopped: Esc pressed twice" in data:
         raise RuntimeError("Stopped: you pressed Esc twice. Check the app for anything already done.")
     if "unnamed_control" in data:
-        raise RuntimeError("Freefall only clicks controls the app names, and this one has no name. "
-                           "Ask again and name the button or field.")
+        raise RuntimeError(
+            "Freefall only clicks controls the app names, and this one has no name. "
+            "Ask again and name the button or field."
+        )
     if "off_target_window" in data:
-        raise RuntimeError("Another window was in front of the app, so Freefall stopped. "
-                           "Keep the app in front while Drive works.")
+        raise RuntimeError(
+            "Another window was in front of the app, so Freefall stopped. Keep the app in front while Drive works."
+        )
     if "interrupted by the user" in data:
         raise RuntimeError("You took over with the mouse or keyboard, so Freefall stopped. Ask again to carry on.")
     if "drive mode needs an X11 session" in data:
@@ -345,12 +386,19 @@ def summary(code, data):
     if any(s.startswith("log: confirm false:") for s in lines):
         raise RuntimeError("Freefall blocked an action it could not offer for review.")
     if "background mode on Linux acts on elements only" in data:
-        raise RuntimeError("This needs shortcuts or the pointer. Act in app only presses buttons and adds text.\n"
-                           "Place the cursor where the text should go, then ask to type the exact words. Text is added at the cursor.")
-    errors = [s for s in lines if re.search(
-        r"ok=false|stopped:|brain error|first capture sent no frame|confirm false|^error:", s)]
+        raise RuntimeError(
+            "This needs shortcuts or the pointer. Act in app only presses buttons and adds text.\n"
+            "Place the cursor where the text should go, then ask to type the exact words. Text is added at the cursor."
+        )
+    errors = [
+        s
+        for s in lines
+        if re.search(r"ok=false|stopped:|brain error|first capture sent no frame|confirm false|^error:", s)
+    ]
     if code or errors:
-        useful = errors or [line for line in lines if not line.startswith(("brain python:", "brain listening", "note:"))]
+        useful = errors or [
+            line for line in lines if not line.startswith(("brain python:", "brain listening", "note:"))
+        ]
         raise RuntimeError("\n".join((useful or lines)[-4:])[-900:] or f"Engine exited with status {code}.")
     speech = [s[5:] for s in lines if s.startswith("say: ")]
     plan = ["Would run: " + s[6:] for s in lines if s.startswith("plan: ")]

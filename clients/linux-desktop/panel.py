@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """Native Linux popover and draggable mini companion."""
+
 import math
 from PyQt5.QtCore import Qt, QRectF, QPointF, QTimer
 from PyQt5.QtGui import QColor, QPainter, QPainterPath, QLinearGradient, QRadialGradient, QPen, QPixmap
@@ -35,6 +36,7 @@ QMenu::item {padding:8px 25px;}
 QMenu::item:selected {background:#244965;}
 QToolTip {background:#182635;color:white;}
 """
+
 
 def label(text, name="detail", center=False):
     w = QLabel(text)
@@ -79,7 +81,7 @@ def column(widget, margin=0):
 def drop(p, x, y, size, a="#82f4df", b="#2683fc"):
     p.save()
     p.translate(x, y)
-    p.scale(size/28, size/28)
+    p.scale(size / 28, size / 28)
     p.setRenderHint(QPainter.Antialiasing)
     path = QPainterPath(QPointF(2, 2))
     path.lineTo(18.43, 7.34)
@@ -90,10 +92,10 @@ def drop(p, x, y, size, a="#82f4df", b="#2683fc"):
     grad.setColorAt(0, QColor(a))
     grad.setColorAt(1, QColor(b))
     p.fillPath(path, grad)
-    p.setPen(QPen(QColor(255,255,255,215), 1.7, Qt.SolidLine, Qt.RoundCap))
+    p.setPen(QPen(QColor(255, 255, 255, 215), 1.7, Qt.SolidLine, Qt.RoundCap))
     for i, h in enumerate([2.3, 6.7, 3.8]):
-        x1 = 12.9 + i*3.1
-        p.drawLine(QPointF(x1,16-h/2), QPointF(x1,16+h/2))
+        x1 = 12.9 + i * 3.1
+        p.drawLine(QPointF(x1, 16 - h / 2), QPointF(x1, 16 + h / 2))
     p.restore()
 
 
@@ -110,7 +112,7 @@ class Pulse(QWidget):
     def __init__(self):
         super().__init__()
         self.setFixedHeight(128)
-        self.level = 0.
+        self.level = 0.0
         self.phase = 0
         self.state = "idle"
         self.timer = QTimer(self)
@@ -118,37 +120,37 @@ class Pulse(QWidget):
         self.timer.start(60)
 
     def tick(self):
-        if self.isVisible() and self.state in ("listening","working"):
-            self.phase += .26
+        if self.isVisible() and self.state in ("listening", "working"):
+            self.phase += 0.26
             self.update()
 
     def paintEvent(self, e):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
-        c = QPointF(self.width()/2, 64.)
+        c = QPointF(self.width() / 2, 64.0)
         live = self.state == "listening"
         busy = self.state == "working"
         col = QColor("#56efcd" if live else "#54baff")
-        glow = QRadialGradient(c, 97.)
-        glow.setColorAt(0, QColor(18,153,230,88))
-        glow.setColorAt(1, QColor(18,120,219,0))
+        glow = QRadialGradient(c, 97.0)
+        glow.setColorAt(0, QColor(18, 153, 230, 88))
+        glow.setColorAt(1, QColor(18, 120, 219, 0))
         p.fillRect(self.rect(), glow)
         for i in range(2):
-            r = 38 + i*12 + (self.level*8 if live else 0)
-            p.setPen(QPen(QColor(col.red(),col.green(),col.blue(),98-i*61), 1.2))
-            p.drawEllipse(c,r,r)
+            r = 38 + i * 12 + (self.level * 8 if live else 0)
+            p.setPen(QPen(QColor(col.red(), col.green(), col.blue(), 98 - i * 61), 1.2))
+            p.drawEllipse(c, r, r)
         if busy:
-            p.setPen(QPen(col,2.5, Qt.SolidLine, Qt.RoundCap))
-            p.drawArc(QRectF(c.x()-50,14,100,100),int(-self.phase*300),1280)
-        drop(p,c.x()-29,c.y()-30,54)
-        for side in (-1,1):
+            p.setPen(QPen(col, 2.5, Qt.SolidLine, Qt.RoundCap))
+            p.drawArc(QRectF(c.x() - 50, 14, 100, 100), int(-self.phase * 300), 1280)
+        drop(p, c.x() - 29, c.y() - 30, 54)
+        for side in (-1, 1):
             for i in range(21):
-                x = c.x() + side*(66 + i*6)
-                v = abs(math.sin(i*.94+self.phase)*math.cos(i*.37-self.phase*.4))
-                h = 1.2 + (1-i/23)*v*(8 + (self.level*26 if live else 0))
-                col.setAlpha(int(215-i*8))
-                p.setPen(QPen(col,2.5,Qt.SolidLine,Qt.RoundCap))
-                p.drawLine(QPointF(x,64-h),QPointF(x,64+h))
+                x = c.x() + side * (66 + i * 6)
+                v = abs(math.sin(i * 0.94 + self.phase) * math.cos(i * 0.37 - self.phase * 0.4))
+                h = 1.2 + (1 - i / 23) * v * (8 + (self.level * 26 if live else 0))
+                col.setAlpha(int(215 - i * 8))
+                p.setPen(QPen(col, 2.5, Qt.SolidLine, Qt.RoundCap))
+                p.drawLine(QPointF(x, 64 - h), QPointF(x, 64 + h))
         p.end()
 
 
@@ -162,16 +164,16 @@ class Floating(QWidget):
         column(self).addWidget(self.frame)
         self.drag = None
 
-    def mousePressEvent(self,e):
+    def mousePressEvent(self, e):
         if e.button() == Qt.LeftButton:
             if self.windowHandle() and hasattr(self.windowHandle(), "startSystemMove"):
                 if self.windowHandle().startSystemMove():
                     return
             self.drag = e.globalPos() - self.pos()
 
-    def mouseMoveEvent(self,e):
+    def mouseMoveEvent(self, e):
         if self.drag is not None and e.buttons() & Qt.LeftButton:
             self.move(e.globalPos() - self.drag)
 
-    def mouseReleaseEvent(self,e):
+    def mouseReleaseEvent(self, e):
         self.drag = None

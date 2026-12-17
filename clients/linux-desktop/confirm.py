@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """One-shot X11 approval: a field insertion or one Drive step. Only an explicit click returns 42."""
+
 import json
 import sys
 import time
@@ -48,8 +49,8 @@ class Review(QDialog):
         step = "step" in data
         layout = column(self, 20)
         layout.addWidget(label("Allow this step?" if step else "Review text before inserting", "brand"))
-        where = "Drive" if step else f'Field #{data["field"]}'
-        target = label(f'{data["app"]}   ·   {where}', "tag")
+        where = "Drive" if step else f"Field #{data['field']}"
+        target = label(f"{data['app']}   ·   {where}", "tag")
         target.setWordWrap(True)
         layout.addWidget(target)
         layout.addWidget(label("YOUR REQUEST", "caption"))
@@ -81,8 +82,11 @@ class Review(QDialog):
             self.message.setText("This looks like Freefall’s demo log. Cancel and check your request.")
             self.message.setStyleSheet("color: #ffbd86")
         else:
-            self.message.setText("Cancel if the step or the app looks wrong. It runs once."
-                                 if step else "Cancel if the text or destination looks wrong.")
+            self.message.setText(
+                "Cancel if the step or the app looks wrong. It runs once."
+                if step
+                else "Cancel if the text or destination looks wrong."
+            )
             QTimer.singleShot(650, self.arm)
         self.timer = QTimer(self)
         self.timer.timeout.connect(self.tick)
@@ -98,7 +102,7 @@ class Review(QDialog):
         if remaining <= 0:
             self.reject()
         else:
-            self.clock.setText(f"Closes in {int(remaining)+1}s")
+            self.clock.setText(f"Closes in {int(remaining) + 1}s")
 
     def approve_once(self):
         if self.insert.isEnabled() and not self.mismatch and time.monotonic() < self.until:

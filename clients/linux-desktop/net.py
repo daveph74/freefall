@@ -8,6 +8,7 @@ IPv6-only network still works.
 
 Import it to change this process, or run it in place of `-m pip`.
 """
+
 import socket
 
 _lookup = socket.getaddrinfo
@@ -21,4 +22,5 @@ socket.getaddrinfo = ipv4_first
 
 if __name__ == "__main__":
     import runpy
+
     runpy.run_module("pip", run_name="__main__", alter_sys=True)

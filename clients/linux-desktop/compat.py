@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """Optional user-local X11 build for older GNU/Linux systems. Never replace libc."""
+
 import fcntl
 import hashlib
 import json
@@ -55,8 +56,7 @@ def client_for(root, private):
 
 
 def needed(engine, private=False):
-    return (update_available(engine)
-            and (private or (older_glibc() and not previous(engine.parent.parent).is_file())))
+    return update_available(engine) and (private or (older_glibc() and not previous(engine.parent.parent).is_file()))
 
 
 def extract(archive, work, check):
@@ -72,7 +72,7 @@ def extract(archive, work, check):
             if not item.isfile() or item.size != size:
                 raise RuntimeError("Unexpected source file: " + rel)
             data = tar.extractfile(item).read()
-            digest = hashlib.sha1(f"blob {size}\0".encode()+data).hexdigest()
+            digest = hashlib.sha1(f"blob {size}\0".encode() + data).hexdigest()
             if sha != digest:
                 raise RuntimeError("Source checksum mismatch: " + rel)
             path = work / rel
@@ -84,52 +84,65 @@ def extract(archive, work, check):
 
 
 def download(job, url, path):
-    job.command(["curl", "-q", "-fsSL", "--proto", "=https", "--retry", "2",
-                 "--max-filesize", "80000000", "-o", str(path), url])
+    job.command(
+        ["curl", "-q", "-fsSL", "--proto", "=https", "--retry", "2", "--max-filesize", "80000000", "-o", str(path), url]
+    )
 
 
 def toolchain(job, work):
     # Keep a temporary toolchain and its registry outside the user's normal
     # rustup state. Only reuse installed tools if they already meet the pin.
-    env = {k: os.environ[k] for k in ("HOME","LANG","PATH","HTTPS_PROXY","https_proxy",
-           "NO_PROXY","no_proxy","SSL_CERT_FILE","SSL_CERT_DIR") if k in os.environ}
-    env["PATH"] = str(Path.home()/".cargo/bin") + os.pathsep + env.get("PATH", os.defpath)
+    env = {
+        k: os.environ[k]
+        for k in (
+            "HOME",
+            "LANG",
+            "PATH",
+            "HTTPS_PROXY",
+            "https_proxy",
+            "NO_PROXY",
+            "no_proxy",
+            "SSL_CERT_FILE",
+            "SSL_CERT_DIR",
+        )
+        if k in os.environ
+    }
+    env["PATH"] = str(Path.home() / ".cargo/bin") + os.pathsep + env.get("PATH", os.defpath)
     if not shutil.which("cc", path=env["PATH"]):
         raise RuntimeError("Missing linker. Install gcc and libc6-dev with your package manager.")
+
     def run(args, timeout=60):
         return job.command(args, timeout=timeout, cwd=work, env=env)
 
     try:
-        versions = [run([exe, "--version"]) for exe in ("rustc","cargo")]
-        if all(tuple(map(int, v.split()[1].split(".")[:2])) >= (1,98) for v in versions):
+        versions = [run([exe, "--version"]) for exe in ("rustc", "cargo")]
+        if all(tuple(map(int, v.split()[1].split(".")[:2])) >= (1, 98) for v in versions):
             return env
     except (OSError, RuntimeError, ValueError, IndexError):
         job.check()
 
     job.notify("status", "Preparing a temporary Rust compiler…")
-    init = work/"rustup-init"
+    init = work / "rustup-init"
     download(job, RUSTUP, init)
     if hashlib.sha256(init.read_bytes()).hexdigest() != RUSTUP_SHA:
         raise RuntimeError("Rust installer checksum failed. Installation cancelled.")
     init.chmod(0o700)
-    env.update(RUSTUP_HOME=str(work/"rustup"), CARGO_HOME=str(work/"cargo"),
-               RUSTUP_INIT_SKIP_PATH_CHECK="yes")
-    env["PATH"] = str(work/"cargo/bin") + os.pathsep + env["PATH"]
-    run([str(init), "-y", "--no-modify-path", "--profile", "minimal",
-         "--default-toolchain", TOOLCHAIN], 1200)
+    env.update(RUSTUP_HOME=str(work / "rustup"), CARGO_HOME=str(work / "cargo"), RUSTUP_INIT_SKIP_PATH_CHECK="yes")
+    env["PATH"] = str(work / "cargo/bin") + os.pathsep + env["PATH"]
+    run([str(init), "-y", "--no-modify-path", "--profile", "minimal", "--default-toolchain", TOOLCHAIN], 1200)
     return env
 
 
 # The patched MIT sources come with this package. Archive extraction still
 # checks every upstream file against the pinned Git manifest first.
 OVERLAYS = {
-    'core/src/session.rs': '58d3c8bf054299dcf36aba2128211e755a0f100e7c56f8b86cb0ba05c68c2aa8',
-    'core/src/runner.rs': '1cc30f268a47ba283aa39609ccbf8cbcffd9751539aa89431f60a2b25fb696f9',
-    'core/src/backend.rs': '02ceadd500bedb8ead8b1e9651b4433bbb396670ed3ea94bb14b8cffcef77a51',
-    'core/src/fakes.rs': '9b96bd80b41b37813ee550ef79f4bf03badb59b92ecf892d4891f3fb6b5e892c',
-    'linux/src/input.rs': '9c796bfb267ea9a057deab5b42ff266427d8399edbe015e60002f1fe828126ab',
-    'linux/src/x11.rs': 'ef43fb0416a627c1bb1d3ab6aec9d23080db75732b126e29c5c8fa181cf037d9',
-    'linux/src/lib.rs': 'b47a52d12636957e1ce0a81d8bbf4b113d97537e5e0fabcf4a3a9f0289397e38',
+    "core/src/session.rs": "58d3c8bf054299dcf36aba2128211e755a0f100e7c56f8b86cb0ba05c68c2aa8",
+    "core/src/runner.rs": "1cc30f268a47ba283aa39609ccbf8cbcffd9751539aa89431f60a2b25fb696f9",
+    "core/src/backend.rs": "02ceadd500bedb8ead8b1e9651b4433bbb396670ed3ea94bb14b8cffcef77a51",
+    "core/src/fakes.rs": "9b96bd80b41b37813ee550ef79f4bf03badb59b92ecf892d4891f3fb6b5e892c",
+    "linux/src/input.rs": "9c796bfb267ea9a057deab5b42ff266427d8399edbe015e60002f1fe828126ab",
+    "linux/src/x11.rs": "ef43fb0416a627c1bb1d3ab6aec9d23080db75732b126e29c5c8fa181cf037d9",
+    "linux/src/lib.rs": "b47a52d12636957e1ce0a81d8bbf4b113d97537e5e0fabcf4a3a9f0289397e38",
 }
 
 
@@ -196,39 +209,72 @@ def _build_locked(job, root, engine, test):
         raise RuntimeError("Free at least 2.5 GB for the temporary compiler and build files.")
     with tempfile.TemporaryDirectory(dir=root, prefix="client-build-") as tmp:
         work = Path(tmp)
-        job.notify("status","Downloading the Freefall 0.3.0 sources…")
-        archive = work/"client.tar.gz"
+        job.notify("status", "Downloading the Freefall 0.3.0 sources…")
+        archive = work / "client.tar.gz"
         download(job, SOURCE, archive)
         extract(archive, work, job.check)
         overlay(work)
         env = toolchain(job, work)
-        env.update(CARGO_TARGET_DIR=str(work/"target"), CARGO_PROFILE_RELEASE_LTO="false",
-                   CARGO_PROFILE_RELEASE_CODEGEN_UNITS="16", CARGO_PROFILE_RELEASE_OPT_LEVEL="1")
-        job.notify("status","Building the X11 client. This can take several minutes.")
-        job.command(["cargo","build","--locked","--release","--jobs","3",
-                     "--manifest-path",str(work/"clients/Cargo.toml"),"-p","freefall-linux"],
-                    cwd=work, timeout=1800, env=env)
+        env.update(
+            CARGO_TARGET_DIR=str(work / "target"),
+            CARGO_PROFILE_RELEASE_LTO="false",
+            CARGO_PROFILE_RELEASE_CODEGEN_UNITS="16",
+            CARGO_PROFILE_RELEASE_OPT_LEVEL="1",
+        )
+        job.notify("status", "Building the X11 client. This can take several minutes.")
+        job.command(
+            [
+                "cargo",
+                "build",
+                "--locked",
+                "--release",
+                "--jobs",
+                "3",
+                "--manifest-path",
+                str(work / "clients/Cargo.toml"),
+                "-p",
+                "freefall-linux",
+            ],
+            cwd=work,
+            timeout=1800,
+            env=env,
+        )
         job.check()
-        job.notify("status","Testing app capture, review and Drive checks…")
+        job.notify("status", "Testing app capture, review and Drive checks…")
         for package, pattern in SELF_TESTS:
-            result = job.command(["cargo","test","--locked","--release","--jobs","3",
-                                  "--manifest-path",str(work/"clients/Cargo.toml"),
-                                  "-p",package,"--lib",pattern],
-                                 cwd=work, timeout=900, env=env)
+            result = job.command(
+                [
+                    "cargo",
+                    "test",
+                    "--locked",
+                    "--release",
+                    "--jobs",
+                    "3",
+                    "--manifest-path",
+                    str(work / "clients/Cargo.toml"),
+                    "-p",
+                    package,
+                    "--lib",
+                    pattern,
+                ],
+                cwd=work,
+                timeout=900,
+                env=env,
+            )
             if not one_passed(result):
                 raise RuntimeError("Client self-test did not run. Previous client retained.")
-        stage = work/"candidate"
-        binary = stage/"usr/bin/freefall-linux"
+        stage = work / "candidate"
+        binary = stage / "usr/bin/freefall-linux"
         binary.parent.mkdir(parents=True)
-        shutil.copyfile(work/"target/release/freefall-linux", binary)
+        shutil.copyfile(work / "target/release/freefall-linux", binary)
         binary.chmod(0o700)
         # Use the release's unmodified owner handshake, consent and cleanup.
         # No PipeWire marker for this X11-only build.
-        app = stage/"AppRun"
-        shutil.copyfile(work/"clients/linux/packaging/AppRun", app)
+        app = stage / "AppRun"
+        shutil.copyfile(work / "clients/linux/packaging/AppRun", app)
         app.chmod(0o700)
-        (stage/"python").symlink_to(engine.parent/"python", target_is_directory=True)
-        job.notify("status","Testing the candidate on a simulated screen…")
+        (stage / "python").symlink_to(engine.parent / "python", target_is_directory=True)
+        job.notify("status", "Testing the candidate on a simulated screen…")
         result = test(app)
         job.check()
         stage.rename(dest.parent)

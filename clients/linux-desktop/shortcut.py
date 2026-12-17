@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """Grab Ctrl+Space on X11 only. Do not select ordinary keyboard events."""
+
 import os
 from PyQt5.QtCore import QSocketNotifier, QTimer
 
@@ -9,14 +10,16 @@ class Shortcut:
         if os.environ.get("WAYLAND_DISPLAY") or os.environ.get("XDG_SESSION_TYPE") == "wayland":
             raise RuntimeError("Wayland")
         from Xlib import X, XK, display
+
         self.d = display.Display()
         self.root = self.d.screen().root
         self.code = self.d.keysym_to_keycode(XK.string_to_keysym("space"))
         self.masks = [X.ControlMask | m for m in (0, X.LockMask, X.Mod2Mask, X.Mod2Mask | X.LockMask)]
         errors = []
         for mask in self.masks:
-            self.root.grab_key(self.code, mask, False, X.GrabModeAsync, X.GrabModeAsync,
-                               onerror=lambda *a: errors.append(a) or 1)
+            self.root.grab_key(
+                self.code, mask, False, X.GrabModeAsync, X.GrabModeAsync, onerror=lambda *a: errors.append(a) or 1
+            )
         self.d.sync()
         if errors:
             self.d.close()
