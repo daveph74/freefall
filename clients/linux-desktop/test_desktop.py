@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-only
 import os
 os.environ["QT_QPA_PLATFORM"] = "offscreen"
+# Mint's qt5ct theme can initialize GTK and require an X display.
+os.environ["QT_QPA_PLATFORMTHEME"] = ""
 from pathlib import Path
 import sys
 import tempfile

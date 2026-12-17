@@ -42,7 +42,7 @@ The drop design follows Freefall by the Freefall contributors.
 The standalone upstream engine is obtained separately by the user.
 NOTICE
 cat UPSTREAM-LICENSE >> "$docs/copyright"
-QT_QPA_PLATFORM=offscreen /usr/bin/python3 -B - "$share/icons/hicolor/128x128/apps/freefall-desktop.png" <<'ICON'
+QT_QPA_PLATFORM=offscreen QT_QPA_PLATFORMTHEME= /usr/bin/python3 -B - "$share/icons/hicolor/128x128/apps/freefall-desktop.png" <<'ICON'
 import sys
 from PyQt5.QtWidgets import QApplication
 from panel import logo
