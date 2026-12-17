@@ -1,0 +1,266 @@
+# SPDX-License-Identifier: GPL-3.0-only
+"""Freefall Desktop: local speech and the unmodified Linux release."""
+from contextlib import ExitStack
+import hashlib
+import os
+from pathlib import Path
+import pty
+import re
+import select
+import shutil
+import signal
+import socket
+import subprocess as sp
+import tempfile
+import threading
+import time
+
+ROOT = Path.home() / ".local/share/freefall-desktop"
+ENGINE = ROOT / "engine-0.3.0" / "AppRun"
+VOICE = ROOT / "whisper" / "bin/python"
+WORKER = Path(__file__).with_name("voice.py")
+URL = "https://github.com/walidboulanouar/freefall/releases/download/v0.3.0/Freefall-linux-x86_64.AppImage"
+DIGEST = "40750bd353c954faa61611cdf4afc6e819dec972d1028a6199eb9b20e6834327"
+PROMPT = "Press Enter to accept, or type n and Enter to stop:"
+PROVIDERS = {
+    "Offline demo": "fake:demo",
+    "ChatGPT · Codex": "chatgpt:",
+    "Ollama": "ollama:qwen3-vl:4b",
+    "OpenAI": "openai:gpt-4.1-mini",
+    "Anthropic": "anthropic:claude-sonnet-4-5",
+    "Gemini": "gemini:gemini-2.5-flash",
+    "OpenRouter": "openrouter:anthropic/claude-haiku-4.5",
+}
+KEYS = {"openai": "OPENAI_API_KEY", "anthropic": "ANTHROPIC_API_KEY",
+        "gemini": "GEMINI_API_KEY", "openrouter": "OPENROUTER_API_KEY"}
+
+
+def request(text, provider, mode, target, key=""):
+    text, target = text.strip(), target.strip()
+    if not text or len(text) > 2000:
+        raise ValueError("Enter a command of 1–2,000 characters.")
+    vendor, sep, model = provider.partition(":")
+    if not sep or vendor not in (*KEYS, "chatgpt", "ollama", "fake"):
+        raise ValueError("Choose a supported model in Settings.")
+    if not model.strip() and vendor != "chatgpt":
+        raise ValueError("Enter a model name in Settings.")
+    if mode not in ("dry-run", "background"):
+        raise ValueError("Unsupported mode")
+    if mode == "background" and not target:
+        raise ValueError("Enter the name of the app to control.")
+    demo = provider == "fake:demo"
+    if demo and mode != "dry-run":
+        raise ValueError("Choose a real model for app control.")
+    args = [str(ENGINE), "--mode", mode, "--seconds", "120", "--text", text]
+    if demo:
+        args.append("--fake")
+    elif target:
+        args += ["--private", target]
+    env = dict(os.environ)
+    for k in list(env):
+        if k.startswith("FREEFALL_") or k in KEYS.values():
+            env.pop(k)
+    env.update(FREEFALL_PROVIDER=provider, FREEFALL_DECIDER="local", FREEFALL_POINTER="off",
+               FREEFALL_CONFIRMATIONS="true", PYTHONUNBUFFERED="1")
+    if vendor in KEYS:
+        name = KEYS[vendor]
+        env[name] = key.strip() or os.environ.get(name, "")
+        if not env[name]:
+            raise ValueError("Add a session API key in Settings or set " + name + ".")
+    return args, env
+
+
+def stop_group(p):
+    if p is None or p.poll() is not None:
+        return
+    try:
+        os.killpg(p.pid, signal.SIGTERM)
+        try:
+            p.wait(1.5)
+        except sp.TimeoutExpired:
+            os.killpg(p.pid, signal.SIGKILL)
+            p.wait()
+    except ProcessLookupError:
+        pass
+
+
+class Job:
+    """One cancellable job per window. Only the worker reaps its own processes."""
+    def __init__(self, notify):
+        self.notify = notify
+        self.cancel = threading.Event()
+        self.answer = threading.Event()
+        self.accept = False
+
+    def check(self):
+        if self.cancel.is_set():
+            raise InterruptedError("Stopped")
+
+    def command(self, args, timeout=600, cwd=None, data=None):
+        self.check()
+        with ExitStack() as stack:
+            # The recognizer loads its model before reading. Avoid a blocked
+            # stdin pipe during model startup and never write PCM to disk.
+            source = sp.DEVNULL
+            if data is not None:
+                source = stack.enter_context(os.fdopen(os.memfd_create("voice"), "w+b"))
+                source.write(data)
+                source.seek(0)
+            p = stack.enter_context(sp.Popen(args, cwd=cwd, stdin=source,
+                                    stdout=sp.PIPE, stderr=sp.PIPE, start_new_session=True))
+            try:
+                end = time.monotonic() + timeout
+                while True:
+                    self.check()
+                    try:
+                        stdout, stderr = p.communicate(timeout=0.15)
+                        out = stdout.decode(errors="replace")
+                        break
+                    except sp.TimeoutExpired:
+                        if time.monotonic() > end:
+                            raise RuntimeError("Operation timed out.")
+                if p.returncode:
+                    reason = stderr.decode(errors="replace").strip() or out.strip()
+                    raise RuntimeError(reason[-700:] or "Operation failed.")
+                return out.strip()
+            finally:
+                stop_group(p)
+
+    def install(self, voice):
+        ROOT.mkdir(parents=True, exist_ok=True, mode=0o700)
+        if not ENGINE.is_file():
+            with tempfile.TemporaryDirectory(dir=ROOT) as tmp:
+                image = Path(tmp) / "Freefall.AppImage"
+                for src in [Path.home()/".local/bin/freefall", Path.home()/"Downloads"/URL.split("/")[-1]]:
+                    if src.is_file() and src.stat().st_size == 77621752:
+                        shutil.copyfile(src, image)
+                        if hashlib.sha256(image.read_bytes()).hexdigest() == DIGEST:
+                            break
+                else:
+                    self.notify("status", "Downloading Freefall 0.3.0…")
+                    self.command(["curl", "-fsSL", "--proto", "=https", "--retry", "2",
+                                  "--max-filesize", "80000000", "-o", str(image), URL])
+                if hashlib.sha256(image.read_bytes()).hexdigest() != DIGEST:
+                    raise RuntimeError("Freefall checksum failed. Download discarded.")
+                self.notify("status", "Verified download. Unpacking…")
+                image.chmod(0o700)
+                self.command([str(image), "--appimage-extract"], cwd=tmp)
+                folder = Path(tmp)/"squashfs-root"
+                if not os.access(folder/"AppRun", os.X_OK):
+                    raise RuntimeError("Incomplete release. Missing AppRun.")
+                folder.rename(ENGINE.parent)
+        if voice and not voice_ready():
+            self.notify("status", "Installing local speech packages…")
+            self.command(["/usr/bin/python3", "-m", "venv", str(VOICE.parents[1])])
+            self.command([str(VOICE), "-m", "pip", "install", "--disable-pip-version-check",
+                          "--only-binary=:all:", "faster-whisper==1.2.1"], 1200)
+            self.notify("status", "Downloading Whisper base.en…")
+            self.command([str(VOICE), str(WORKER), "prepare"], 1200)
+            (ROOT/"voice-ready").touch()
+        return "Ready. Hold to talk or type a command." if voice_ready() else "Ready for typed requests."
+
+    def diagnose(self):
+        self.notify("status", "Checking the demo on a simulated screen…")
+        args, env = request("hi", "fake:demo", "dry-run", "")
+        result = self.run(args, env)
+        if not voice_ready():
+            return "Engine demo finished. Speech is not installed.\n" + result
+        self.notify("status", "Checking local speech with a synthetic voice…")
+        text = self.command([str(VOICE), str(WORKER), "check"], 90)
+        if "scroll" not in text.lower() or "down" not in text.lower():
+            raise RuntimeError("Engine demo finished. Check the speech model. Heard: " + (text or "nothing"))
+        return "Engine demo finished. Local speech recognised “" + text + "”\n" + result
+
+    def transcribe(self, pcm):
+        if len(pcm) < 8000:
+            raise ValueError("Hold the microphone while speaking.")
+        out = self.command([str(VOICE), str(WORKER), "listen"], 90, data=pcm)
+        if not out:
+            raise ValueError("No speech detected. Check the input device and try again.")
+        return out
+
+    def run(self, args, env):
+        self.check()
+        if args[0] == str(ENGINE):
+            # AppRun would otherwise reuse an unrelated server on the default port.
+            with socket.socket() as probe:
+                probe.settimeout(.4)
+                if probe.connect_ex(("127.0.0.1", 8765)) == 0:
+                    raise RuntimeError("Port 8765 is in use. Close any running Freefall engine first.")
+        # Upstream asks for new recipients only on a TTY. Keep that check intact.
+        master, slave = pty.openpty()
+        try:
+            p = sp.Popen(args, env=env, cwd=ROOT, stdin=slave, stdout=slave,
+                         stderr=slave, start_new_session=True)
+        except BaseException:
+            os.close(master)
+            raise
+        finally:
+            os.close(slave)
+        data = b""
+        deadline = time.monotonic() + 210
+        try:
+            while True:
+                self.check()
+                if time.monotonic() > deadline:
+                    raise RuntimeError("The engine timed out.")
+                if not select.select([master], [], [], .12)[0]:
+                    if p.poll() is not None:
+                        break
+                    continue
+                try:
+                    buf = os.read(master, 8192)
+                except OSError as exc:
+                    if exc.errno == 5:
+                        break
+                    raise
+                if not buf:
+                    break
+                data = (data + buf)[-65536:]
+                out = data.decode(errors="replace").replace("\r", "")
+                if out.rstrip().endswith(PROMPT):
+                    self.answer.clear()
+                    self.accept = False
+                    self.notify("permission", out.split("\n")[-1].split(PROMPT)[0])
+                    while not self.answer.wait(.1):
+                        self.check()
+                        if p.poll() is not None:
+                            raise RuntimeError("Engine closed during approval.")
+                    self.check()
+                    os.write(master, b"\n" if self.accept else b"n\n")
+                    data += b"\nresponded\n"
+                    if not self.accept:
+                        raise InterruptedError("Sharing declined.")
+                if b"brain verified:" in buf:
+                    self.notify("status", "Working on your request…")
+            code = p.wait(timeout=5)
+            self.check()
+            transcript = data.decode(errors="replace")
+            for name in KEYS.values():
+                if env.get(name):
+                    transcript = transcript.replace(env[name], "[redacted]")
+            if "brain not verified:" in transcript:
+                raise RuntimeError("Could not verify this engine. Close any other Freefall instance.")
+            return summary(code, transcript)
+        finally:
+            stop_group(p)
+            os.close(master)
+
+
+def voice_ready():
+    return VOICE.exists() and (ROOT/"voice-ready").is_file()
+
+
+def summary(code, data):
+    lines = [line.strip() for line in data.splitlines() if line.strip()]
+    errors = [s for s in lines if re.search(
+        r"ok=false|stopped:|brain error|first capture sent no frame|confirm false|^error:", s)]
+    if code or errors:
+        raise RuntimeError("\n".join((errors or lines)[-4:])[-900:] or f"Engine exited with status {code}.")
+    speech = [s[5:] for s in lines if s.startswith("say: ")]
+    results = [s for s in lines if " ok=true" in s]
+    if speech:
+        return "\n".join(speech)
+    if results:
+        return "\n".join(results[-5:])
+    return "\n".join(lines[-3:]) or "No response from the engine."

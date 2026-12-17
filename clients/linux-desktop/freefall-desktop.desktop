@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Freefall Desktop
+Comment=Talk to Freefall or type a desktop command
+Exec=freefall-desktop
+Icon=freefall-desktop
+Terminal=false
+Categories=Utility;Accessibility;
+Keywords=Voice;Assistant;Whisper;Freefall;
+StartupWMClass=Freefall Desktop

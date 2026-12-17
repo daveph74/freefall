@@ -1,0 +1,196 @@
+# SPDX-License-Identifier: GPL-3.0-only
+import os
+os.environ["QT_QPA_PLATFORM"] = "offscreen"
+from pathlib import Path
+import sys
+import tempfile
+import threading
+import time
+import unittest
+from unittest.mock import patch
+
+from PyQt5.QtTest import QTest
+from PyQt5.QtCore import Qt
+import app
+import runtime as rt
+
+
+class Runtime(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.dir.cleanup)
+        old = rt.ROOT
+        self.addCleanup(setattr, rt, "ROOT", old)
+        rt.ROOT = Path(self.dir.name)
+        self.job = rt.Job(lambda *_: None)
+
+    def test_request(self):
+        text = "hello; $(touch nowhere)\n--yes"
+        args, env = rt.request(text, "fake:demo","dry-run","")
+        self.assertIn(text, args)
+        self.assertIn("--fake", args)
+        self.assertNotIn("--yes", args)
+        self.assertEqual(env["FREEFALL_DECIDER"], "local")
+        self.assertEqual(env["FREEFALL_PROVIDER"], "fake:demo")
+
+    def test_target_required(self):
+        for mode,target in [("background"," "),("drive","Firefox")]:
+            with self.assertRaises(ValueError):
+                rt.request("run","chatgpt:", mode,target)
+        args, env = rt.request("click","chatgpt:", "background", "Firefox")
+        self.assertEqual(args[-2:], ["--private", "Firefox"])
+        self.assertNotIn("--yes",args)
+        self.assertNotIn("--fake",args)
+
+    def test_session_key(self):
+        with patch.dict(os.environ, {"OPENROUTER_API_KEY":"different","FREEFALL_OWNER_TOKEN":"bad"}):
+            args, env = rt.request("test","openai:model","dry-run","","sensitive")
+        self.assertNotIn("sensitive",args)
+        self.assertEqual(env["OPENAI_API_KEY"], "sensitive")
+        self.assertNotIn("OPENROUTER_API_KEY",env)
+        self.assertNotIn("FREEFALL_OWNER_TOKEN",env)
+        msg=self.job.run([sys.executable,"-c","print('say: sensitive')"],env)
+        self.assertEqual(msg,"[redacted]")
+
+    def test_pty(self):
+        script = "import sys;assert sys.stdin.isatty();print('brain verified: yes');assert input('Freefall shares with Ollama. '+%r)=='';print('say: Works')" % rt.PROMPT
+        for answer in (True,False):
+            seen = []
+            def respond(k,v):
+                if k=="permission":
+                    seen.append(v)
+                    job.accept=answer
+                    job.answer.set()
+            job = rt.Job(respond)
+            def execute():
+                return job.run([sys.executable,"-c",script],os.environ.copy())
+            if answer:
+                self.assertEqual(execute(),"Works")
+            else:
+                with self.assertRaises(InterruptedError):
+                    execute()
+            self.assertEqual(seen, ["Freefall shares with Ollama. "])
+
+    def test_cancel(self):
+        threading.Timer(.1,self.job.cancel.set).start()
+        with self.assertRaises(InterruptedError):
+            self.job.run([sys.executable,"-c","import time;time.sleep(20)"],os.environ.copy())
+
+    def test_errors(self):
+        for msg in ["a ok=false blocked","log: brain error bad","first capture sent no frame","log: confirm false: send"]:
+            with self.assertRaises(RuntimeError):
+                rt.summary(0,msg)
+        self.assertEqual(rt.summary(0,"a ok=true dry run"), "a ok=true dry run")
+        with self.assertRaises(ValueError):
+            self.job.transcribe(bytes(100))
+
+    def test_diagnostics(self):
+        with patch.object(self.job, "run", return_value="ok=true") as run, patch.object(rt, "voice_ready", return_value=True), patch.object(self.job,"command",return_value="Please scroll down the page."):
+            self.assertIn("recognised",self.job.diagnose())
+            self.assertIn("--fake",run.call_args.args[0])
+            self.assertEqual(run.call_args.args[1]["FREEFALL_PROVIDER"],"fake:demo")
+
+    def test_verify_before_extract(self):
+        with patch.object(rt,"ENGINE",rt.ROOT/"engine/AppRun"), patch.object(Path,"home",return_value=rt.ROOT):
+            def command(args,**opts):
+                self.assertEqual(args[0],"curl")
+                Path(args[-2]).write_bytes(b"invalid")
+            self.job.command=command
+            with self.assertRaisesRegex(RuntimeError,"checksum"):
+                self.job.install(False)
+
+    def test_command_data_and_timeout_polling(self):
+        result=self.job.command([sys.executable,"-c","import sys,time;time.sleep(.25);print(len(sys.stdin.buffer.read()))"],data=b"a"*100000)
+        self.assertEqual(result,"100000")
+
+
+class Panel(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.app = app.QApplication.instance() or app.QApplication([])
+        cls.app.setStyle("Fusion")
+        cls.app.setStyleSheet(app.STYLE)
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.folder = Path(tmp.name)
+        cfg=app.QSettings(str(self.folder/"test.ini"),app.QSettings.IniFormat)
+        cfg.setValue("shortcut",False)
+        self.w=app.Desktop(cfg)
+        self.w.show()
+        self.addCleanup(self.w.close)
+        QTest.qWait(20)
+
+    def wait(self,condition):
+        for _ in range(160):
+            if condition():
+                return
+            QTest.qWait(20)
+        self.fail("timeout: " + self.w.history.toPlainText())
+
+    def test_compact_and_preferences(self):
+        w=self.w
+        w.shrink()
+        self.assertTrue(w.small_mic.isVisible())
+        w.expand()
+        w.page_to(1)
+        w.provider.setCurrentText("OpenAI")
+        w.key.setText("DO_NOT_STORE")
+        w.save()
+        self.assertNotIn("DO_NOT_STORE",Path(w.prefs.fileName()).read_text())
+        self.assertTrue(w.mode.isEnabled())
+        w.mode.setCurrentIndex(1)
+        self.assertEqual(w.go.text(),"Review")
+        w.page_to(1)
+        w.provider.setCurrentText("Offline demo")
+        w.save()
+        self.assertFalse(w.mode.isEnabled())
+        self.assertFalse(w.key.text())
+
+    def test_cancel_recording(self):
+        mic = self.folder/"parec"
+        mic.write_text("#!/usr/bin/python3\nimport os,time\nos.write(1,b'12'*9000)\ntime.sleep(5)\n")
+        mic.chmod(0o700)
+        w = self.w
+        with patch.dict(os.environ, {"PATH":str(self.folder)}), patch.object(rt,"ENGINE",mic), patch.object(rt,"voice_ready",return_value=True):
+            w.reset()
+            w.record()
+            self.wait(lambda: len(w.pcm)==18000)
+            w.stop()
+            w.release()
+            self.assertFalse(w.pcm)
+            self.assertIsNone(w.job)
+            self.assertFalse(w.entry.text())
+
+    def test_listener_to_engine(self):
+        # Simulate the physical microphone, model and engine. Run actual Qt,
+        # audio buffering, voice worker I/O, subprocess launch and terminal I/O.
+        mic = self.folder/"parec"
+        mic.write_text("#!/usr/bin/python3\nimport os,time\nos.write(1,b'12'*9000)\ntime.sleep(5)\n")
+        mic.chmod(0o700)
+        worker = self.folder/"transcribe.py"
+        worker.write_text("import sys\nassert len(sys.stdin.buffer.read())==18000\nprint('scroll down')\n")
+        engine = self.folder/"AppRun"
+        engine.write_text("#!/usr/bin/python3\nimport sys,os\nassert '--fake' in sys.argv and 'scroll down' in sys.argv\nassert os.getenv('FREEFALL_PROVIDER')=='fake:demo'\nprint('say: simulated scroll')\n")
+        engine.chmod(0o700)
+        w=self.w
+        with patch.dict(os.environ, {"PATH":str(self.folder)+":"+os.environ['PATH']}), \
+             patch.multiple(rt,ROOT=self.folder,ENGINE=engine,VOICE=Path(sys.executable),WORKER=worker), \
+             patch.object(rt,"voice_ready",return_value=True), patch.object(rt.socket,"socket") as sock:
+            sock.return_value.__enter__.return_value.connect_ex.return_value=111
+            w.reset()
+            QTest.mousePress(w.mic,Qt.LeftButton)
+            self.wait(lambda: len(w.pcm)==18000)
+            self.assertEqual(w.pulse.state, "listening")
+            QTest.mouseRelease(w.mic,Qt.LeftButton)
+            self.wait(lambda: w.job is None)
+            self.assertEqual(w.entry.text(),"scroll down")
+            self.assertFalse(w.log)
+            QTest.mouseClick(w.go,Qt.LeftButton)
+            self.wait(lambda: w.job is None)
+            self.assertIn("simulated scroll",w.history.toPlainText())
+            self.assertFalse(w.entry.text())
+
+if __name__=="__main__":
+    unittest.main()
