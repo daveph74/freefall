@@ -38,6 +38,16 @@ Choose **Act in app** with target xed and a disposable document. Review the tran
 
 This preview applies only to engine confirmation requests in verified private sessions. Routine typing can still run without a second prompt. Unsupported prompts, held keys and review payloads over 4096 bytes are refused. The helper receives its data over a private pipe and sends no text back. The client checks the approved command ID and line, then applies its usual accessibility and target checks. Approval does not guarantee that the app accepts the text.
 
+## Drive (X11)
+
+**Drive** lets the model use the mouse and keyboard in one app that is already open: clicks, scrolling, typing and shortcuts. Choose **Drive**, enter the app name and your request. The first time for an app, Freefall asks you to allow it, and says how to stop. That lasts until Freefall closes or you choose another app; it is never saved.
+
+- Input goes to that app only. A click outside its window, or on a window over it, is refused, and typing stops if another window comes in front.
+- Freefall only clicks controls the app names through accessibility, so the engine can recognise a Send or Delete button.
+- Sending, deleting, paying and closing windows open a dialog with the exact step. **Allow once** runs that one step; **Cancel**, Escape or waiting denies it.
+- Press Esc twice to stop. Moving the mouse or pressing a key while it works takes over and stops the current steps.
+- Drive needs an X11 session. It cannot open or switch apps yet.
+
 ## Install
 
 Open the Debian package with your package installer or run the following from the download directory.

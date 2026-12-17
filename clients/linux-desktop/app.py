@@ -31,6 +31,18 @@ def ask(parent, title, body, yes):
     return box.clickedButton() == ok
 
 
+MODES = ("dry-run", "background", "drive")
+
+
+def drive_notice(target, model):
+    return (f"App: {target}\nModel: {model}\n\n"
+            "The model sees this app's window. Clicks, scrolling, typing and shortcuts go to this app only, "
+            "and stop if another window comes in front.\n"
+            "Sending, deleting, paying and closing windows ask you first, every time.\n\n"
+            "Stop: press Esc twice.\nTake over: move the mouse or press a key.\n\n"
+            "This lasts until Freefall closes or you choose another app.")
+
+
 class Desktop(Floating):
     event_received = pyqtSignal(object, str, str)
 
@@ -43,6 +55,8 @@ class Desktop(Floating):
         self.event_received.connect(self.receive)
         self.log = []
         self.compact = False
+        # The app Drive is allowed for: this run of the panel only, never saved.
+        self.drive_ok = None
         self.pages = QStackedWidget()
         column(self.frame, 18).addWidget(self.pages)
         self.home = self.page()
@@ -104,7 +118,7 @@ class Desktop(Floating):
         self.go.setToolTip("Set up the engine or run the command")
         self.home.addLayout(row(self.entry, self.go))
         self.mode = QComboBox()
-        self.mode.addItems(["Dry run", "Act in app"])
+        self.mode.addItems(["Dry run", "Act in app", "Drive"])
         self.mode.setAccessibleName("Control mode")
         self.target = QLineEdit()
         self.target.setAccessibleName("Target app name")
@@ -202,7 +216,7 @@ class Desktop(Floating):
 
     def mode_changed(self):
         self.target.setPlaceholderText("Required app name" if self.mode.currentIndex() else "App name or full screen")
-        self.go.setText("Review" if self.mode.currentIndex() else "Run  ↗")
+        self.go.setText(("Run  ↗", "Review", "Drive  ↗")[self.mode.currentIndex()])
 
     def model_changed(self):
         name = self.provider.currentText()
@@ -443,13 +457,28 @@ class Desktop(Floating):
             return
         text = self.entry.text().strip()
         target = self.target.text().strip()
-        mode = "background" if self.mode.currentIndex() else "dry-run"
+        mode = MODES[self.mode.currentIndex()]
+        if self.drive_ok and self.drive_ok != target:
+            self.drive_ok = None  # another app was chosen
+        if mode == "drive" and self.drive_ok != target and target:
+            try:
+                rt.request(text, self.spec(), mode, target, self.key.text(), consent=True)
+            except ValueError as e:
+                self.status("Check request", str(e))
+                return
+            self.expand()
+            if not ask(self, "Let Freefall use your mouse and keyboard?", drive_notice(target, self.spec()),
+                       "Allow for " + target):
+                return
+            self.drive_ok = target
         try:
-            args, env = rt.request(text, self.spec(), mode, target, self.key.text())
+            args, env = rt.request(text, self.spec(), mode, target, self.key.text(), consent=self.drive_ok == target)
         except ValueError as e:
             self.status("Check request", str(e))
             return
-        if "--fake" not in args:
+        if mode == "drive":
+            self.shrink()  # out of the way of the app; Esc twice stops
+        elif "--fake" not in args:
             self.expand()
             info = "Model: " + self.spec() + "\nShared view: " + (target or "Entire screen") + "\nRequest: " + text
             if mode == "background":
@@ -516,7 +545,8 @@ class Desktop(Floating):
                 self.status("Command too long", "Try a shorter voice request.")
                 return
             self.entry.setText(value)
-            if self.auto.isChecked() and not self.mode.currentIndex():
+            allowed = MODES[self.mode.currentIndex()] == "drive" and self.drive_ok == self.target.text().strip()
+            if self.auto.isChecked() and (not self.mode.currentIndex() or allowed):
                 self.submit()
             else:
                 self.expand()
@@ -549,7 +579,7 @@ class Desktop(Floating):
             self.append("Setup complete. Select Update X11 client." if compat.needed(rt.ENGINE) else value)
 
     def entry_for(self, j, outcome, value):
-        mode = "Offline demo" if j.demo else "Dry run" if j.mode == "dry-run" else "Act in app"
+        mode = "Offline demo" if j.demo else {"dry-run": "Dry run", "drive": "Drive"}.get(j.mode, "Act in app")
         view = "Simulated screen" if j.demo else j.target or "Entire screen"
         return f"{mode} · {view}\nRequest · {j.request}\n{outcome} · {value}"
 

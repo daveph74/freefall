@@ -68,6 +68,40 @@ class Runtime(unittest.TestCase):
             self.assertNotIn(key, rt.request("type David", "chatgpt:", "dry-run", "")[1])
             self.assertNotIn(key, rt.request("type David", "fake:demo", "dry-run", "xed")[1])
 
+    def test_drive_requests(self):
+        with patch.object(compat, "wayland", return_value=False):
+            args, env = rt.request("Email Fred", "chatgpt:", "drive", "google-chrome", consent=True)
+            self.assertEqual(args[args.index("--mode") + 1], "drive")
+            self.assertEqual(args[args.index("--private") + 1], "google-chrome")
+            self.assertEqual(args[args.index("--seconds") + 1], "300")
+            self.assertIn("--drive-consent", args)
+            self.assertEqual((env["FREEFALL_MAX_SECONDS"], env["FREEFALL_DESKTOP_REVIEW"]), ("300", "1"))
+            self.assertEqual(rt.deadline_for(args), 390)
+            for bad in (dict(consent=False), dict(target=""), dict(provider="fake:demo")):
+                call = dict(text="Email Fred", provider="chatgpt:", mode="drive", target="google-chrome", consent=True)
+                call.update(bad)
+                with self.assertRaises(ValueError, msg=str(bad)):
+                    rt.request(**call)
+            args, env = rt.request("type David", "chatgpt:", "background", "xed")
+            self.assertEqual(args[args.index("--seconds") + 1], "120")
+            self.assertNotIn("--drive-consent", args)
+            self.assertNotIn("FREEFALL_MAX_SECONDS", env)
+            self.assertEqual(rt.deadline_for(args), 210)
+        with patch.object(compat, "wayland", return_value=True):
+            with self.assertRaisesRegex(ValueError, "X11"):
+                rt.request("Email Fred", "chatgpt:", "drive", "google-chrome", consent=True)
+
+    def test_drive_refusals_in_plain_words(self):
+        for transcript, words in (
+                ("c1 ok=false unnamed_control: press only listed controls", "names"),
+                ("c1 ok=false off_target_window", "in front"),
+                ("c1 ok=false off_target_window: the target app is not in front", "in front"),
+                ("c2 ok=false bad_command: interrupted by the user", "took over"),
+                ("stopped: Esc pressed twice", "Esc"),
+                ("log: confirm false: desktop review", "not approved")):
+            with self.assertRaisesRegex(RuntimeError, words, msg=transcript):
+                rt.summary(0, transcript)
+
     def test_denial_message(self):
         for msg in ["desktop text review", 'type #8 "secret" (field)']:
             with self.assertRaisesRegex(RuntimeError,"not approved|blocked") as raised:
@@ -494,6 +528,54 @@ class Panel(unittest.TestCase):
                     dict(seconds=0),dict(seconds=500),dict(field=True),dict(field=-1)]:
             with self.assertRaises(ValueError):
                 self.review(**bad)
+
+    def drive(self, target, answer=True):
+        w = self.w
+        asked, started = [], []
+        def ask(parent, title, body, yes):
+            asked.append((title, body, yes))
+            return answer
+        with patch.object(app, "ask", ask), patch.object(rt, "ENGINE", Path(app.__file__)), \
+             patch.object(compat, "needed", return_value=False), patch.object(compat, "wayland", return_value=False), \
+             patch.object(w, "start", lambda *a, **k: started.append(a)):
+            w.target.setText(target)
+            w.entry.setText("Scroll down")
+            w.submit()
+        return asked, started
+
+    def test_drive_asks_once_per_app(self):
+        w = self.w
+        w.provider.setCurrentText("ChatGPT · Codex")
+        w.mode.setCurrentIndex(2)
+        self.assertEqual(w.mode.currentText(), "Drive")
+        asked, started = self.drive("xed")
+        self.assertEqual(len(asked), 1)
+        title, body, yes = asked[0]
+        self.assertIn("mouse and keyboard", title)
+        self.assertEqual(yes, "Allow for xed")
+        for words in ("Esc twice", "move the mouse", "ask you first"):
+            self.assertIn(words, body)
+        self.assertEqual(started[0][3], "drive")
+        asked, started = self.drive("xed")
+        self.assertEqual((len(asked), len(started)), (0, 1), "no dialog once allowed")
+        asked, _ = self.drive("gedit")
+        self.assertEqual(len(asked), 1, "another app asks")
+        asked, _ = self.drive("xed")
+        self.assertEqual(len(asked), 1, "choosing another app ended the first consent")
+        asked, started = self.drive("mousepad", answer=False)
+        self.assertEqual(started, [], "cancel starts nothing")
+        asked, _ = self.drive("mousepad")
+        self.assertEqual(len(asked), 1)
+        w.save()
+        saved = Path(w.prefs.fileName()).read_text().lower()
+        self.assertNotIn("drive", saved)
+        self.assertNotIn("consent", saved)
+
+    def test_drive_activity(self):
+        w = self.w
+        w.start("task", lambda j: "c_1 ok=true", "Scroll down", "drive", "xed")
+        self.wait(lambda: w.job is None)
+        self.assertEqual(w.log[0], "Drive · xed\nRequest · Scroll down\nResult · The engine reported success. Check xed to confirm.")
 
     def test_activity_tracks_failed_request_only(self):
         w = self.w

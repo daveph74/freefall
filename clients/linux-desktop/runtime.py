@@ -38,7 +38,16 @@ KEYS = {"openai": "OPENAI_API_KEY", "anthropic": "ANTHROPIC_API_KEY",
         "gemini": "GEMINI_API_KEY", "openrouter": "OPENROUTER_API_KEY"}
 
 
-def request(text, provider, mode, target, key=""):
+DRIVE_SECONDS = 300  # a Drive task: clicks, typing and a pause for each approval
+
+
+def deadline_for(args):
+    """How long the panel waits for the engine: the task's own limit plus time to start and stop."""
+    mode = args[args.index("--mode") + 1] if "--mode" in args[:-1] else ""
+    return 390 if mode == "drive" else 210
+
+
+def request(text, provider, mode, target, key="", consent=False):
     text, target = text.strip(), target.strip()
     if not text or len(text) > 2000:
         raise ValueError("Enter a command of 1–2,000 characters.")
@@ -47,18 +56,26 @@ def request(text, provider, mode, target, key=""):
         raise ValueError("Choose a supported model in Settings.")
     if not model.strip() and vendor != "chatgpt":
         raise ValueError("Enter a model name in Settings.")
-    if mode not in ("dry-run", "background"):
+    if mode not in ("dry-run", "background", "drive"):
         raise ValueError("Unsupported mode")
-    if mode == "background" and not target:
+    if mode != "dry-run" and not target:
         raise ValueError("Enter the name of the app to control.")
     demo = provider == "fake:demo"
     if demo and mode != "dry-run":
         raise ValueError("Choose a real model for app control.")
-    args = [str(ENGINE), "--mode", mode, "--seconds", "120", "--text", text]
+    drive = mode == "drive"
+    if drive and compat.wayland():
+        raise ValueError("Drive needs an X11 session. Choose X11 at login.")
+    if drive and not consent:
+        raise ValueError("Allow Drive for this app first.")
+    seconds = DRIVE_SECONDS if drive else 120
+    args = [str(ENGINE), "--mode", mode, "--seconds", str(seconds), "--text", text]
     if demo:
         args.append("--fake")
     elif target:
         args += ["--private", target]
+    if drive:
+        args.append("--drive-consent")
     env = dict(os.environ)
     for k in list(env):
         if k.startswith("FREEFALL_") or k in KEYS.values():
@@ -67,8 +84,10 @@ def request(text, provider, mode, target, key=""):
                FREEFALL_CONFIRMATIONS="true", PYTHONUNBUFFERED="1")
     if target and not demo and not compat.wayland():
         env["FREEFALL_DESKTOP_ELEMENTS"] = "1"  # the client tells the model what Act in app can do
-    if mode == "background" and not compat.wayland():
-        env["FREEFALL_DESKTOP_REVIEW"] = "1"
+    if mode in ("background", "drive") and not compat.wayland():
+        env["FREEFALL_DESKTOP_REVIEW"] = "1"  # the approval dialog answers the engine's questions
+    if drive:
+        env["FREEFALL_MAX_SECONDS"] = str(DRIVE_SECONDS)
     if vendor == "chatgpt" and os.environ.get("FREEFALL_CODEX_BIN"):
         env["FREEFALL_CODEX_BIN"] = os.environ["FREEFALL_CODEX_BIN"]
     if vendor in KEYS:
@@ -235,7 +254,7 @@ class Job:
         finally:
             os.close(slave)
         data = b""
-        deadline = time.monotonic() + 210
+        deadline = time.monotonic() + deadline_for(args)
         try:
             while True:
                 self.check()
@@ -308,8 +327,21 @@ def summary(code, data):
     closed = re.search(r"^error: --private (.{1,40}): no app with a window", data, re.M)
     if closed:
         raise RuntimeError(f"“{closed[1]}” is not open. Open it, check the name and try again.\n" + "\n".join(details[-1:]))
-    if any(s.startswith("log: confirm false: desktop text review") for s in lines):
-        raise RuntimeError("Text insertion was not approved. Check the request and try again.")
+    if any(s.startswith(("log: confirm false: desktop text review", "log: confirm false: desktop review"))
+           for s in lines):
+        raise RuntimeError("That step was not approved, so it did not run. Check the request and try again.")
+    if "stopped: Esc pressed twice" in data:
+        raise RuntimeError("Stopped: you pressed Esc twice. Check the app for anything already done.")
+    if "unnamed_control" in data:
+        raise RuntimeError("Freefall only clicks controls the app names, and this one has no name. "
+                           "Ask again and name the button or field.")
+    if "off_target_window" in data:
+        raise RuntimeError("Another window was in front of the app, so Freefall stopped. "
+                           "Keep the app in front while Drive works.")
+    if "interrupted by the user" in data:
+        raise RuntimeError("You took over with the mouse or keyboard, so Freefall stopped. Ask again to carry on.")
+    if "drive mode needs an X11 session" in data:
+        raise RuntimeError("Drive needs an X11 session. Choose X11 at login.")
     if any(s.startswith("log: confirm false:") for s in lines):
         raise RuntimeError("Freefall blocked an action it could not offer for review.")
     if "background mode on Linux acts on elements only" in data:
