@@ -21,8 +21,16 @@ if [ "$(uname -s)" != "Linux" ]; then
 fi
 
 # Re-run inside a private D-Bus session so nothing reaches the user's bus.
+# The session also gets its own runtime directory: services it starts on
+# demand (an accessibility bus launcher, gvfs, dconf) inherit the outer
+# DISPLAY, and in the user's runtime directory such a launcher would take
+# over the desktop's at-spi/bus_0 socket and delete it on exit.
 if [ -z "${FREEFALL_E2E_INNER:-}" ]; then
-  exec env FREEFALL_E2E_INNER=1 dbus-run-session -- "$0" "$@"
+  RUNTIME=$(mktemp -d "${TMPDIR:-/tmp}/freefall-e2e-run.XXXXXXXX")
+  status=0
+  env FREEFALL_E2E_INNER=1 XDG_RUNTIME_DIR="$RUNTIME" dbus-run-session -- "$0" "$@" || status=$?
+  rm -rf -- "$RUNTIME"
+  exit "$status"
 fi
 
 mkdir -p "$ROOT/.scratch"
