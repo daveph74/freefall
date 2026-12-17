@@ -122,7 +122,7 @@ def toolchain(job, work):
 
 # The patched MIT sources come with this package. Archive extraction still
 # checks every upstream file against the pinned Git manifest first.
-OVERLAYS = {'session.rs': 'f9cf2705278f4cd1c75d6c1d4063c7a73bf7535588456a01d37eadb422ade1f7', 'runner.rs': '0cb807fcb2680b47d556e333d25d0ce00a6d0a19e995fdd788f3008ba936521a'}
+OVERLAYS = {'session.rs': '4ca2fb16038144db9fcfc82171cdeb1a3fc97483de51f5f7f3129c5ed28b0424', 'runner.rs': '764367f420b3a5f524e1687f72e93eb779e12e36af4475757720df73ea60e133'}
 
 
 def overlay(work):

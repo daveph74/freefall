@@ -397,6 +397,44 @@ class Panel(unittest.TestCase):
         self.assertTrue(d.approved)
         self.assertEqual(d.result(),d.Accepted)
 
+    def step(self, **kwargs):
+        data = dict(app="google-chrome", request="Email Fred about lunch",
+                    step='click 812 640 (button "Send")', seconds=45)
+        data.update(kwargs)
+        dialog = confirm.Review(data)
+        dialog.show()
+        self.addCleanup(dialog.close)
+        return dialog
+
+    def test_step_review_shows_the_step_whole(self):
+        step = 'press #12 (button "Send") ' + "x" * 300
+        d = self.step(step=step)
+        self.assertEqual(d.proposal.toPlainText(), step)
+        self.assertTrue(d.proposal.isReadOnly())
+        self.assertEqual(d.request.toPlainText(), "Email Fred about lunch")
+        self.assertEqual(d.insert.text(), "Allow once")
+        self.assertTrue(d.cancel.isDefault())
+        self.wait(d.insert.isEnabled)
+        QTest.mouseClick(d.insert, Qt.LeftButton)
+        self.assertTrue(d.approved)
+
+    def test_step_review_never_defaults_to_yes(self):
+        for key in (Qt.Key_Return, Qt.Key_Escape):
+            d = self.step()
+            self.wait(d.insert.isEnabled)
+            QTest.keyClick(d, key)
+            self.assertFalse(d.approved)
+
+    def test_step_review_rejects_bad_payloads(self):
+        good = dict(app="google-chrome", request="Email Fred", step="press ctrl+return", seconds=45)
+        confirm.validate(good)
+        for bad in ({"step": "press\x1b[2J"}, {"step": "a\u202eb"}, {"step": " "}, {"step": "x" * 2001},
+                    {"step": 5}, {"seconds": 99}):
+            with self.assertRaises((ValueError, KeyError, TypeError)):
+                confirm.validate({**good, **bad})
+        with self.assertRaises((ValueError, KeyError, TypeError)):
+            confirm.validate({**good, "text": "both kinds"})
+
     def test_review_refuses_demo_mismatch(self):
         d = self.review(text="X11 client passed the offline demo. Try a typed dry run.\n"
                             "This is a dry run. I plan every click and key, and post nothing.")

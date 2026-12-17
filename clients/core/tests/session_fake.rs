@@ -1060,3 +1060,231 @@ fn off_target_window_hints_stay_gated_to_exact_windows_background_post_failures(
     assert_eq!(r[0]["error"], "no_target_app");
     assert!(c.refusal_hints().next().is_none());
 }
+
+/// The X11 desktop's approval dialogs (`confirm.py`), with stand-in helpers.
+#[cfg(target_os = "linux")]
+mod desktop_review {
+    use super::*;
+
+    const APPROVE: &str = "cat >\"$0\"; exit 42";
+    const CANCEL: &str = "cat >\"$0\"; exit 0";
+    const SLOW: &str = "cat >\"$0\"; sleep 30";
+
+    struct Review {
+        c: Client<MemTransport>,
+        brain: Brain,
+        h: FakeHandles,
+        payload: std::path::PathBuf,
+        _dir: TempDir,
+    }
+
+    struct TempDir(std::path::PathBuf);
+    impl Drop for TempDir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn review(mode: Mode, script: &str) -> Review {
+        let (mut c, mut brain, h) = session(mode, true);
+        let dir = std::env::temp_dir().join(format!("freefall-review-{}-{:?}", std::process::id(), Instant::now()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let payload = dir.join("payload.json");
+        c.cfg.platform = Some("linux".into());
+        c.cfg.owner_token = Some("token".into());
+        c.cfg.drive_consent = mode == Mode::Drive;
+        c.cfg.review_helper = vec![
+            "/bin/sh".into(),
+            "-c".into(),
+            script.into(),
+            payload.display().to_string(),
+        ];
+        c.desktop_request = Some("Email Fred about lunch".into());
+        h.tree.borrow_mut().extend([
+            button("Send", [600, 300, 80, 30], true),
+            AxNode {
+                role: "field".into(),
+                title: Some("Body".into()),
+                enabled: true,
+                owner: Some(APP),
+                rect: [100, 100, 300, 100],
+                ..Default::default()
+            },
+        ]);
+        assert!(c.capture_once().unwrap());
+        while !brain.idle() {}
+        Review {
+            c,
+            brain,
+            h,
+            payload,
+            _dir: TempDir(dir),
+        }
+    }
+
+    fn ask(r: &mut Review, id: &str, cmd_id: &str, summary: &str, countdown: f64) {
+        r.brain.say(
+            "confirm.request",
+            json!({"confirm_id": id, "cmd_id": cmd_id, "summary": summary, "countdown_s": countdown}),
+        );
+    }
+
+    /// Pump (polling the user first, as the runner does) until a reply comes.
+    fn reply(r: &mut Review, within: Duration) -> Value {
+        let until = Instant::now() + within;
+        while Instant::now() < until {
+            r.c.poll_user().unwrap();
+            r.c.pump(Duration::from_millis(50)).unwrap();
+            while let Some(Incoming::Text(t)) = r.brain.0.recv(Duration::ZERO).unwrap() {
+                let v: Value = serde_json::from_str(&t).unwrap();
+                if v["type"] == "confirm.reply" {
+                    return v["data"].clone();
+                }
+            }
+        }
+        panic!("no confirm.reply within {within:?}");
+    }
+
+    fn drive_cmd(id: &str, line: &str) -> Value {
+        json!({"cmd_id": id, "line": line, "frame_seq": 1, "mode": "drive"})
+    }
+
+    const SEND: &str = "click 620 315 (button \"Send\")";
+
+    #[test]
+    fn an_approved_drive_step_runs_and_the_dialog_shows_it_whole() {
+        let mut r = review(Mode::Drive, APPROVE);
+        ask(&mut r, "k1", "c1", SEND, 60.0);
+        assert_eq!(reply(&mut r, Duration::from_secs(5))["approved"], json!(true));
+        let shown: Value = serde_json::from_str(&std::fs::read_to_string(&r.payload).unwrap()).unwrap();
+        assert_eq!(shown["step"], json!(SEND));
+        assert_eq!(shown["request"], json!("Email Fred about lunch"));
+        assert_eq!(shown["app"], json!("FixtureApp"));
+        let res = command(&mut r.brain, &mut r.c, json!([drive_cmd("c1", "click 620 315")]));
+        assert_eq!(res[0]["ok"], json!(true), "{res:?}");
+        assert!(
+            r.h.posted
+                .borrow()
+                .iter()
+                .any(|(_, e)| matches!(e, PlannedEvent::MouseDown { .. }))
+        );
+    }
+
+    #[test]
+    fn a_different_step_after_an_approval_stops_the_session() {
+        for (id, line) in [("c1", "click 110 110"), ("c9", "click 620 315")] {
+            let mut r = review(Mode::Drive, APPROVE);
+            ask(&mut r, "k1", "c1", SEND, 60.0);
+            assert_eq!(reply(&mut r, Duration::from_secs(5))["approved"], json!(true));
+            let res = command(&mut r.brain, &mut r.c, json!([drive_cmd(id, line)]));
+            assert_eq!(res[0]["ok"], json!(false), "{id} {line}");
+            assert!(r.c.stopped(), "{id} {line}");
+            assert!(
+                !r.h.posted
+                    .borrow()
+                    .iter()
+                    .any(|(_, e)| matches!(e, PlannedEvent::MouseDown { .. }))
+            );
+        }
+    }
+
+    #[test]
+    fn cancel_a_missing_helper_and_the_timeout_all_deny() {
+        let mut r = review(Mode::Drive, CANCEL);
+        ask(&mut r, "k1", "c1", SEND, 60.0);
+        assert_eq!(reply(&mut r, Duration::from_secs(5))["approved"], json!(false));
+        let mut r = review(Mode::Drive, APPROVE);
+        r.c.cfg.review_helper = vec!["/nonexistent/freefall-confirm".into()];
+        ask(&mut r, "k1", "c1", SEND, 60.0);
+        assert_eq!(reply(&mut r, Duration::from_secs(2))["approved"], json!(false));
+        let mut r = review(Mode::Drive, SLOW);
+        ask(&mut r, "k1", "c1", SEND, 6.0); // a 4 s dialog
+        let started = Instant::now();
+        assert_eq!(reply(&mut r, Duration::from_secs(8))["approved"], json!(false));
+        assert!(started.elapsed() >= Duration::from_secs(3));
+    }
+
+    fn moving(t: f64) -> UserEvent {
+        UserEvent {
+            kind: UserEventKind::MouseMove,
+            tag: 0,
+            t,
+        }
+    }
+
+    #[test]
+    fn reaching_for_the_dialog_does_not_cancel_the_step() {
+        let mut r = review(Mode::Drive, APPROVE);
+        let polls: Vec<Vec<UserEvent>> = (0..6)
+            .map(|i| {
+                vec![
+                    moving(i as f64 * 0.05),
+                    moving(i as f64 * 0.05 + 0.01),
+                    moving(i as f64 * 0.05 + 0.02),
+                ]
+            })
+            .collect();
+        r.c.set_user_monitor(monitor(polls));
+        ask(&mut r, "k1", "c1", SEND, 60.0);
+        assert_eq!(reply(&mut r, Duration::from_secs(6))["approved"], json!(true));
+        assert!(!r.c.stopped());
+        let res = command(&mut r.brain, &mut r.c, json!([drive_cmd("c1", "click 620 315")]));
+        assert_eq!(res[0]["ok"], json!(true), "{res:?}");
+    }
+
+    #[test]
+    fn escape_twice_during_the_dialog_stops_everything() {
+        let mut r = review(Mode::Drive, SLOW);
+        r.c.set_user_monitor(monitor(vec![vec![], vec![esc(1.0)], vec![esc(1.3)]]));
+        ask(&mut r, "k1", "c1", SEND, 60.0);
+        assert_eq!(reply(&mut r, Duration::from_secs(5))["approved"], json!(false));
+        assert!(r.c.stopped());
+    }
+
+    #[test]
+    fn a_second_question_while_one_is_open_is_denied() {
+        let mut r = review(Mode::Drive, SLOW);
+        ask(&mut r, "k1", "c1", SEND, 60.0);
+        r.c.pump(Duration::from_millis(50)).unwrap();
+        ask(&mut r, "k2", "c2", "press ctrl+return", 60.0);
+        let second = reply(&mut r, Duration::from_secs(2));
+        assert_eq!(second, json!({"confirm_id": "k2", "approved": false}));
+    }
+
+    #[test]
+    fn drive_clicks_only_on_listed_controls() {
+        let mut r = review(Mode::Drive, APPROVE);
+        let res = command(
+            &mut r.brain,
+            &mut r.c,
+            json!([
+                drive_cmd("c1", "click 50 50"),
+                drive_cmd("c2", "click 620 315"),
+                drive_cmd("c3", "click 150 150")
+            ]),
+        );
+        assert!(
+            res[0]["error"].as_str().unwrap().starts_with("unnamed_control"),
+            "{res:?}"
+        );
+        assert_eq!(res[1]["ok"], json!(true), "{res:?}");
+        assert_eq!(res[2]["ok"], json!(true), "{res:?}");
+        let downs =
+            r.h.posted
+                .borrow()
+                .iter()
+                .filter(|(_, e)| matches!(e, PlannedEvent::MouseDown { .. }))
+                .count();
+        assert_eq!(downs, 2);
+    }
+
+    #[test]
+    fn background_text_review_still_works() {
+        let mut r = review(Mode::Background, APPROVE);
+        ask(&mut r, "k1", "c1", "type #2 \"Lunch at one?\" (field)", 60.0);
+        assert_eq!(reply(&mut r, Duration::from_secs(5))["approved"], json!(true));
+        let shown: Value = serde_json::from_str(&std::fs::read_to_string(&r.payload).unwrap()).unwrap();
+        assert_eq!(shown["text"], json!("Lunch at one?"));
+        assert_eq!(shown["field"], json!(2));
+    }
+}

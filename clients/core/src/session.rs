@@ -36,6 +36,10 @@ pub struct ClientConfig {
     /// the owner proof and fails unless the brain proves the same token, so
     /// nothing is captured for a program that only holds the port.
     pub owner_token: Option<String>,
+    /// The approval dialog the X11 desktop runs for a `confirm.request`:
+    /// program and arguments. It reads one JSON payload on stdin and exits 42
+    /// only when the person approved.
+    pub review_helper: Vec<String>,
 }
 
 impl ClientConfig {
@@ -48,6 +52,9 @@ impl ClientConfig {
             confirm: ConfirmPolicy::Deny,
             platform: platform_of(client_name).map(str::to_string),
             owner_token: None,
+            review_helper: ["/usr/bin/python3", "-EsB", "/usr/share/freefall-desktop/confirm.py"]
+                .map(String::from)
+                .to_vec(),
         }
     }
 }
@@ -141,7 +148,29 @@ struct Review {
     deadline: Instant,
     confirm_id: String,
     cmd_id: String,
-    line: String,
+    summary: String,
+    /// Drive: when the person clicked Allow. The reply waits until their
+    /// hand has been still for [`QUIET`] (at most [`QUIET_MAX`]), so moving
+    /// back from the dialog is not taken as a takeover of the step.
+    approved_at: Option<Instant>,
+}
+
+#[cfg(target_os = "linux")]
+const QUIET: Duration = Duration::from_millis(500);
+#[cfg(target_os = "linux")]
+const QUIET_MAX: Duration = Duration::from_secs(3);
+
+/// Is `line` the command an approval with `summary` was given for? The
+/// brain's summary is the line, maybe followed by what it acts on in
+/// brackets: `press #12 (button "Send")`, `press ctrl+return (held: shift)`.
+pub fn approves(summary: &str, line: &str) -> bool {
+    !line.is_empty() && (summary == line || summary.starts_with(&format!("{line} (")))
+}
+
+/// A step summary the Drive dialog can show: one line of text, not too long.
+#[cfg(target_os = "linux")]
+fn showable(summary: &str) -> bool {
+    !summary.trim().is_empty() && summary.chars().count() <= 2000 && !summary.chars().any(char::is_control)
 }
 
 #[cfg(target_os = "linux")]
@@ -149,6 +178,29 @@ impl Drop for Review {
     fn drop(&mut self) {
         let _ = self.child.kill();
         let _ = self.child.wait();
+    }
+}
+
+/// Where a line presses a mouse button, in frame pixels: `Some(None)` when
+/// it presses at a point this client does not know (`hold mouse` before any
+/// move). None for lines that press no button.
+fn press_point(line: &Line, pointer: Option<(i64, i64)>) -> Option<Option<(i64, i64)>> {
+    match line {
+        Line::Click { x, y, .. } | Line::Double { x, y } => Some(Some((*x, *y))),
+        Line::Drag { x1, y1, .. } => Some(Some((*x1, *y1))),
+        Line::Hold { key } if plan::mouse_button(key).is_some() => Some(pointer),
+        _ => None,
+    }
+}
+
+/// Where a line leaves the pointer, in frame pixels.
+fn pointer_after(line: &Line) -> Option<(i64, i64)> {
+    match line {
+        Line::Move { x, y } | Line::Click { x, y, .. } | Line::Double { x, y } | Line::Scroll { x, y, .. } => {
+            Some((*x, *y))
+        }
+        Line::Drag { x2, y2, .. } => Some((*x2, *y2)),
+        _ => None,
     }
 }
 
@@ -165,12 +217,20 @@ fn closing_answer(line: &str) -> Option<String> {
 }
 
 pub struct Client<T: Transport> {
+    /// The person's own words, set by the runner only for the X11 desktop
+    /// and a brain that proved it is the one this launch started: the brain's
+    /// confirmation requests then open the approval dialog.
     #[cfg(target_os = "linux")]
-    pub(crate) desktop_request: Option<String>,
+    pub desktop_request: Option<String>,
     #[cfg(target_os = "linux")]
     review: Option<Review>,
+    /// The approved step: its cmd_id and the summary the person saw.
     #[cfg(target_os = "linux")]
     reviewed: Option<(String, String)>,
+    /// When the person last moved, clicked or typed (agent input excluded).
+    last_input: Option<Instant>,
+    /// Where the agent last put the pointer, in frame pixels (Drive).
+    pointer_at: Option<(i64, i64)>,
     pub cfg: ClientConfig,
     t: T,
     b: Backends,
@@ -216,6 +276,8 @@ impl<T: Transport> Client<T> {
             review: None,
             #[cfg(target_os = "linux")]
             reviewed: None,
+            last_input: None,
+            pointer_at: None,
             cfg,
             t,
             b,
@@ -479,7 +541,7 @@ impl<T: Transport> Client<T> {
             || self.guard.tripped().is_some()
             || self.binding().is_none()
             || self.cfg.owner_token.is_none()
-            || self.cfg.mode != Mode::Background
+            || !matches!(self.cfg.mode, Mode::Background | Mode::Drive)
             || self.review.is_some()
             || self.reviewed.is_some()
             || !r.countdown_s.is_finite()
@@ -488,20 +550,26 @@ impl<T: Transport> Client<T> {
             return None;
         }
         let cmd_id = r.cmd_id.as_ref().filter(|id| !id.is_empty())?;
-        let (line, field, text) = review_text(&r.summary)?;
         let seconds = (r.countdown_s - 2.0).min(45.0) as u64;
-        let data = serde_json::to_vec(&json!({
-            "app": name, "request": request, "field": field, "text": text, "seconds": seconds
-        }))
-        .ok()?;
+        let data = if self.cfg.mode == Mode::Drive {
+            if !showable(&r.summary) {
+                return None;
+            }
+            json!({ "app": name, "request": request, "step": r.summary, "seconds": seconds })
+        } else {
+            let (_, field, text) = review_text(&r.summary)?;
+            json!({ "app": name, "request": request, "field": field, "text": text, "seconds": seconds })
+        };
+        let data = serde_json::to_vec(&data).ok()?;
         // One write of at most Linux PIPE_BUF to an empty pipe. No command,
         // token or key in the helper's argv, environment or terminal output.
         if data.len() > 4096 {
             return None;
         }
-        let mut helper = Command::new("/usr/bin/python3");
+        let (program, args) = self.cfg.review_helper.split_first()?;
+        let mut helper = Command::new(program);
         helper
-            .args(["-EsB", "/usr/share/freefall-desktop/confirm.py"])
+            .args(args)
             .env_clear()
             .env("PATH", "/usr/bin:/bin")
             .env("QT_QPA_PLATFORM", "xcb")
@@ -517,7 +585,8 @@ impl<T: Transport> Client<T> {
             deadline: Instant::now() + Duration::from_secs(seconds),
             confirm_id: r.confirm_id.clone(),
             cmd_id: cmd_id.clone(),
-            line,
+            summary: r.summary.clone(),
+            approved_at: None,
             child: helper.spawn().ok()?,
         };
         pending.child.stdin.take()?.write_all(&data).ok()?;
@@ -531,7 +600,16 @@ impl<T: Transport> Client<T> {
         let Some(mut pending) = self.review.take() else {
             return Ok(());
         };
-        let approved = if self.stopped || self.guard.tripped().is_some() || Instant::now() >= pending.deadline {
+        let approved = if self.stopped || self.guard.tripped().is_some() {
+            false
+        } else if let Some(at) = pending.approved_at {
+            let still = self.last_input.is_none_or(|t| t.elapsed() >= QUIET);
+            if !still && at.elapsed() < QUIET_MAX {
+                self.review = Some(pending);
+                return Ok(());
+            }
+            true
+        } else if Instant::now() >= pending.deadline {
             false
         } else {
             match pending.child.try_wait() {
@@ -539,14 +617,19 @@ impl<T: Transport> Client<T> {
                     self.review = Some(pending);
                     return Ok(());
                 }
+                Ok(Some(status)) if status.code() == Some(42) && self.cfg.mode == Mode::Drive => {
+                    pending.approved_at = Some(Instant::now());
+                    self.review = Some(pending);
+                    return self.poll_review();
+                }
                 Ok(Some(status)) => status.code() == Some(42),
                 Err(_) => false,
             }
         };
         if approved {
-            self.reviewed = Some((pending.cmd_id.clone(), pending.line.clone()));
+            self.reviewed = Some((pending.cmd_id.clone(), pending.summary.clone()));
         }
-        self.log.push(format!("confirm {approved}: desktop text review"));
+        self.log.push(format!("confirm {approved}: desktop review"));
         self.send(
             ev::CONFIRM_REPLY,
             &ConfirmReply {
@@ -722,11 +805,11 @@ impl<T: Transport> Client<T> {
             if self.review.is_some() {
                 return Err("command received during text review".into());
             }
-            if let Some((id, line)) = self.reviewed.take()
-                && (c.cmd_id != id || c.line != line)
+            if let Some((id, summary)) = self.reviewed.take()
+                && (c.cmd_id != id || !approves(&summary, &c.line))
             {
                 self.stopped = true;
-                return Err("command changed after text review".into());
+                return Err("command changed after review".into());
             }
         }
         let line = lines::parse(&c.line).map_err(|e| format!("bad_command: {e}"))?;
@@ -761,7 +844,29 @@ impl<T: Transport> Client<T> {
             let planned: Vec<String> = events.iter().map(ToString::to_string).collect();
             return Ok(json!({ "via": "dry-run", "planned": planned }));
         }
-        match self.b.input.post(&events, self.cfg.mode, target) {
+        if self.cfg.mode == Mode::Drive
+            && self.cfg.platform.as_deref() == Some("linux")
+            && matches!(self.cfg.scope, CaptureScope::Private { .. })
+        {
+            // The safety gate knows a Send or Delete button by its name, so a
+            // press lands only on a control the app lists.
+            if let Some(at) = press_point(&line, self.pointer_at) {
+                let listed = self.last_table.as_ref().is_some_and(|(els, _)| {
+                    at.is_some_and(|(x, y)| {
+                        els.iter()
+                            .any(|e| x >= e.x && y >= e.y && x < e.x + e.w && y < e.y + e.h)
+                    })
+                });
+                if !listed {
+                    return Err("unnamed_control: press only listed controls (press #N, or click inside one)".into());
+                }
+            }
+        }
+        let posted = self.b.input.post(&events, self.cfg.mode, target);
+        if posted.is_ok() {
+            self.pointer_at = pointer_after(&line).or(self.pointer_at);
+        }
+        match posted {
             Ok(via) => Ok(json!({ "via": via })),
             Err(e) => {
                 // Part of the events may have gone out: let go of anything
@@ -929,6 +1034,9 @@ impl<T: Transport> Client<T> {
     /// guide mode (the user keeps working elsewhere there). Esc twice applies
     /// in every mode. Both let go of whatever the agent holds.
     pub fn on_user_event(&mut self, e: UserEvent) -> Result<Decision, String> {
+        if e.tag != safety::EVENT_TAG {
+            self.last_input = Some(Instant::now());
+        }
         let interrupts = !matches!(self.cfg.mode, Mode::Background | Mode::Guide);
         let busy = interrupts && (!self.queue.is_empty() || !self.b.input.held().is_empty());
         let d = self.arbiter.observe(e, busy);
@@ -994,6 +1102,18 @@ impl<T: Transport> Drop for Client<T> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_approval_names_one_exact_step() {
+        let summary = r#"press #12 (button "Send")"#;
+        assert!(approves(summary, "press #12"));
+        assert!(!approves(summary, "press #1"));
+        assert!(!approves(summary, "press #13"));
+        assert!(!approves(summary, ""));
+        assert!(approves("press ctrl+return", "press ctrl+return"));
+        assert!(approves("press ctrl+return (held: shift)", "press ctrl+return"));
+        assert!(!approves("press ctrl+return", "press ctrl+r"));
+    }
 
     #[cfg(target_os = "linux")]
     #[test]
