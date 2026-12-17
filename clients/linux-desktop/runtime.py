@@ -160,8 +160,14 @@ class Job:
         if voice and not voice_ready():
             self.notify("status", "Installing local speech packages…")
             self.command(["/usr/bin/python3", "-m", "venv", str(VOICE.parents[1])])
-            self.command([str(VOICE), str(PIP), "install", "--disable-pip-version-check",
-                          "--only-binary=:all:", "faster-whisper==1.2.1"], 1200)
+            packages = [str(VOICE), str(PIP), "install", "--disable-pip-version-check",
+                        "--only-binary=:all:", "faster-whisper==1.2.1"]
+            try:
+                self.command(packages, 1200)
+            except RuntimeError:
+                # pip reports one lost index request as a missing package.
+                self.notify("status", "Retrying the speech packages…")
+                self.command(packages, 1200)
             self.notify("status", "Downloading Whisper base.en…")
             self.command([str(VOICE), str(WORKER), "prepare"], 1200)
             (ROOT/"voice-ready").touch()

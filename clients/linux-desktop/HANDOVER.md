@@ -1,5 +1,20 @@
 # Freefall Desktop handover · 17 December 2026
 
+## Second machine (Mint 21.1, X11, glibc 2.35), evening of 17 December
+
+A first install: this machine had no package, settings or voice model. Package **0.1.5** is installed, with engine **0.3.0**, launcher **x11-0.3.0-r3/AppRun** and Whisper base.en. **0.1.6** only adds a download retry during setup, so it needs no reinstall here.
+
+| Fault found | Fix |
+| --- | --- |
+| The network advertises IPv6 that does not work. pip and the Hugging Face client waited for every IPv6 address to time out, and the model download was stuck for 10 minutes. | `net.py` tries IPv4 first and keeps IPv6 as the fallback (0.1.5). |
+| One live setup ended with "from versions: none" for `huggingface-hub`. It did not recur in five later runs, so the cause is unconfirmed. A lost index request fits. | The package step is retried once (0.1.6). |
+
+Checked here: the setup, the engine demo, speech recognition with a synthetic voice, and that Ctrl + Space can be grabbed. In an isolated Xephyr display with real Xed and a local scripted model, capture worked, a dry run changed nothing, and a two-line insertion opened the review dialog with the right text. The dialog timed out and nothing was inserted.
+
+Still open: the physical microphone, holding Ctrl + Space, **Insert once**, and any run with a real model. The engine refuses Codex while its folder is group-writable, which is what npm leaves with umask 002. Install it with `(umask 022; npm install -g @openai/codex)`. Keep the engine's trust check.
+
+## First machine
+
 Resume with the **named Xed dry run** below. This Mint X11 machine (glibc 2.35) has desktop package **0.1.3** installed, with engine **0.3.0** and native launcher **x11-0.3.0-r3/AppRun**. The **0.1.4** Debian candidate uses the same r3 launcher. Its installation still needs the user's approval.
 
 ## Changes on `linux-desktop`

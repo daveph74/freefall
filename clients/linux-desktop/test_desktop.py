@@ -157,6 +157,32 @@ class Runtime(unittest.TestCase):
         self.assertEqual(pip[2], "install")
         self.assertIn("--only-binary=:all:", pip)
 
+    def test_speech_packages_survive_one_failed_download(self):
+        # Seen live: one lost index request made pip report "from versions:
+        # none" and ended the setup. The same install worked straight after.
+        engine = rt.ROOT/"engine-0.3.0/AppRun"
+        engine.parent.mkdir()
+        engine.touch()
+        for failures, error in ((1, None), (2, RuntimeError), ("stop", InterruptedError)):
+            tries = []
+            def command(args, *a, **k):
+                if "faster-whisper==1.2.1" in args:
+                    tries.append(args)
+                    if failures == "stop":
+                        raise InterruptedError("Stopped")
+                    if len(tries) <= failures:
+                        raise RuntimeError("from versions: none")
+            self.job.command = command
+            with self.subTest(failures), patch.object(rt, "ENGINE", engine), \
+                    patch.object(rt, "VOICE", rt.ROOT/"whisper/bin/python"):
+                if error:
+                    with self.assertRaises(error):
+                        self.job.install(True)
+                else:
+                    self.job.install(True)
+                self.assertEqual(len(tries), 1 if failures == "stop" else 2)
+            (rt.ROOT/"voice-ready").unlink(missing_ok=True)
+
     def test_command_data_and_timeout_polling(self):
         result=self.job.command([sys.executable,"-c","import sys,time;time.sleep(.25);print(len(sys.stdin.buffer.read()))"],data=b"a"*100000)
         self.assertEqual(result,"100000")
