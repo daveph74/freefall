@@ -29,10 +29,13 @@ def wayland():
 
 
 def launcher(root):
-    return root / "x11-0.3.0-r2" / "AppRun"
+    return root / "x11-0.3.0-r3" / "AppRun"
 
 
 def previous(root):
+    r2 = root / "x11-0.3.0-r2" / "AppRun"
+    if r2.is_file():
+        return r2
     return root / "x11-0.3.0" / "AppRun"
 
 
@@ -118,7 +121,7 @@ def toolchain(job, work):
 
 # The patched MIT sources come with this package. Archive extraction still
 # checks every upstream file against the pinned Git manifest first.
-OVERLAYS = {'session.rs': 'd961773fb925c01ba1840f430620dbfccc710b63f2007d31a8c650271fcec9d8', 'runner.rs': '5eee3db595e3de296fc51950cc5289a314b4ba080456f05b997dcb119c5114f4'}
+OVERLAYS = {'session.rs': '2216681ac01f67bf78843fcef4fa4e19bef20cd4a1741eea8a098b2ebbd48ff1', 'runner.rs': '150c4b383f3fb7e579edac096d3ee088b4469c5b634502564712c27ad4b914c8'}
 
 
 def overlay(work):
@@ -159,14 +162,14 @@ def build(job, root, engine, test):
                      "--manifest-path",str(work/"clients/Cargo.toml"),"-p","freefall-linux"],
                     cwd=work, timeout=1800, env=env)
         job.check()
-        job.notify("status","Testing redraw delays, timeouts and monitor selection…")
-        for pattern in ("initial_private_frame", "private_display_follows"):
+        job.notify("status","Testing app capture and text review…")
+        for pattern in ("initial_private_frame", "private_display_follows", "desktop_review_requires_exact_field_command"):
             result = job.command(["cargo","test","--locked","--release","--jobs","3",
                                   "--manifest-path",str(work/"clients/Cargo.toml"),
                                   "-p","freefall-client-core","--lib",pattern],
                                  cwd=work, timeout=900, env=env)
             if "1 passed" not in result:
-                raise RuntimeError("Capture self-test did not run. Previous client retained.")
+                raise RuntimeError("Client self-test did not run. Previous client retained.")
         stage = work/"candidate"
         binary = stage/"usr/bin/freefall-linux"
         binary.parent.mkdir(parents=True)

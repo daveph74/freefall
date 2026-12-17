@@ -16,6 +16,7 @@ from unittest.mock import patch
 from PyQt5.QtTest import QTest
 from PyQt5.QtCore import Qt
 import app
+import confirm
 import runtime as rt
 
 
@@ -45,6 +46,21 @@ class Runtime(unittest.TestCase):
         self.assertEqual(args[-2:], ["--private", "Firefox"])
         self.assertNotIn("--yes",args)
         self.assertNotIn("--fake",args)
+
+    def test_review_only_in_named_x11_action(self):
+        with patch.dict(os.environ,{"FREEFALL_DESKTOP_REVIEW":"1"}), patch.object(compat,"wayland",return_value=False):
+            key = "FREEFALL_DESKTOP_REVIEW"
+            for model in ["fake:demo","chatgpt:"]:
+                self.assertNotIn(key,rt.request("go",model,"dry-run","xed")[1])
+            self.assertEqual(rt.request("go","chatgpt:","background","xed")[1][key],"1")
+            with patch.object(compat,"wayland",return_value=True):
+                self.assertNotIn(key,rt.request("go","chatgpt:","background","xed")[1])
+
+    def test_denial_message(self):
+        for msg in ["desktop text review", 'type #8 "secret" (field)']:
+            with self.assertRaisesRegex(RuntimeError,"not approved|blocked") as raised:
+                rt.summary(1,"log: confirm false: " + msg + "\nerror: task stopped")
+            self.assertNotIn("secret",str(raised.exception))
 
     def test_session_key(self):
         with patch.dict(os.environ, {"OPENROUTER_API_KEY":"different","FREEFALL_OWNER_TOKEN":"bad"}):
@@ -240,6 +256,69 @@ class Panel(unittest.TestCase):
                 return
             QTest.qWait(20)
         self.fail("timeout: " + self.w.history.toPlainText())
+
+    def review(self, **kwargs):
+        data = dict(app="xed", request="Explain AI in two lines.", field=8,
+                    text='An AI system learns from examples.\nIt can recognise <patterns>.', seconds=45)
+        data.update(kwargs)
+        dialog = confirm.Review(data)
+        dialog.show()
+        self.addCleanup(dialog.close)
+        return dialog
+
+    def test_review_exact_and_explicit(self):
+        d = self.review()
+        self.assertEqual(d.proposal.toPlainText(),'An AI system learns from examples.\nIt can recognise <patterns>.')
+        self.assertTrue(d.proposal.isReadOnly())
+        self.assertEqual(d.request.toPlainText(), "Explain AI in two lines.")
+        self.assertFalse(d.insert.isEnabled())
+        QTest.mouseClick(d.insert,Qt.LeftButton)
+        self.assertFalse(d.approved)
+        self.wait(d.insert.isEnabled)
+        QTest.mouseClick(d.insert,Qt.LeftButton)
+        self.assertTrue(d.approved)
+        self.assertEqual(d.result(),d.Accepted)
+
+    def test_review_refuses_demo_mismatch(self):
+        d = self.review(text="X11 client passed the offline demo. Try a typed dry run.\n"
+                            "This is a dry run. I plan every click and key, and post nothing.")
+        d.arm()
+        self.assertFalse(d.insert.isEnabled())
+        self.assertIn("demo log",d.message.text())
+        QTest.mouseClick(d.cancel,Qt.LeftButton)
+        self.assertFalse(d.approved)
+
+    def test_review_never_defaults_to_yes(self):
+        for key in (Qt.Key_Return, Qt.Key_Escape):
+            d = self.review()
+            d.arm()
+            QTest.keyClick(d,key)
+            self.assertFalse(d.approved)
+            self.assertFalse(d.isVisible())
+        d = self.review()
+        d.arm()
+        d.until = time.monotonic() - 1
+        QTest.mouseClick(d.insert,Qt.LeftButton)
+        d.tick()
+        self.assertFalse(d.approved)
+        self.assertFalse(d.isVisible())
+
+    def test_review_rejects_invalid_payloads(self):
+        for bad in [dict(text=" "),dict(text="hidden\u202e text"),dict(app="xed\nChrome"),
+                    dict(seconds=0),dict(seconds=500),dict(field=True),dict(field=-1)]:
+            with self.assertRaises(ValueError):
+                self.review(**bad)
+
+    def test_activity_tracks_failed_request_only(self):
+        w = self.w
+        def fail(job):
+            raise RuntimeError("Text insertion was not approved.")
+        w.start("task",fail,"Explain AI")
+        self.wait(lambda: w.job is None)
+        self.assertEqual(w.log[0],"Request · Explain AI\nStopped · Text insertion was not approved.")
+        w.start("check",fail)
+        self.wait(lambda: w.job is None)
+        self.assertNotIn("Explain AI",w.log[0])
 
     def test_compact_and_preferences(self):
         w=self.w

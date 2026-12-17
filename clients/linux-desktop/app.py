@@ -303,7 +303,7 @@ class Desktop(Floating):
         elif not rt.ENGINE.is_file():
             self.status("Set up Freefall", "Install local voice and the engine, or use Run for text only.")
         elif compat.update_available(rt.ENGINE) and compat.previous(rt.ROOT).is_file():
-            self.status("App capture update", "Update X11 for single-app capture. Full-screen dry runs are still available.")
+            self.status("Typing review update", "Update X11 to review text insertions in a named app.")
         elif not rt.voice_ready():
             self.status("Ready to type", "Add local voice to use the microphone.")
         else:
@@ -331,8 +331,8 @@ class Desktop(Floating):
     def repair(self):
         if self.job or self.recorder:
             return
-        if ask(self, "Update single-app capture?",
-               "Build the bundled capture changes with verified Freefall source from GitHub and locked dependencies from crates.io. "
+        if ask(self, "Update X11 client?",
+               "Build the capture and text review changes with verified Freefall source from GitHub and locked dependencies from crates.io. "
                "If needed, download a temporary compiler from rust-lang.org. Allow several minutes and 2.5 GB of temporary space. "
                "The new client must pass an offline demo. System glibc and the original engine stay unchanged.",
                "Build and test"):
@@ -459,13 +459,13 @@ class Desktop(Floating):
             if not ask(self, "Allow app control?" if mode=="background" else "Share for a dry run?", info, "Continue"):
                 return
             self.shrink()
-        self.last_command = text
-        self.start("task", lambda j: j.run(args,env))
+        self.start("task", lambda j: j.run(args,env), text)
 
-    def start(self, kind, fn):
+    def start(self, kind, fn, request=None):
         if self.job:
             return
         j = self.job = rt.Job(lambda k,v: self.event_received.emit(j,k,v))
+        j.request = request
         self.lock(True)
         self.status({"install":"Setting up","voice":"Transcribing","task":"Starting Freefall","check":"Testing setup","repair":"Repairing client","mic-test":"Testing microphone"}[kind],
                     "Please wait. You can stop at any time.", "working")
@@ -501,7 +501,7 @@ class Desktop(Floating):
             self.expand()
             first = value.partition("\n")[0]
             self.status("Couldn’t finish", first if 0 < len(first) < 88 else "See Activity for details.")
-            self.append(value)
+            self.append(f"Request · {j.request}\nStopped · {value}" if j.request else value)
         elif kind=="mic-test":
             self.expand()
             self.status("Microphone test", "See Activity for your local transcript.")
@@ -520,7 +520,7 @@ class Desktop(Floating):
                 self.entry.setFocus()
         elif kind=="task":
             self.expand()
-            self.append(self.last_command+"\n"+value)
+            self.append(f"Request · {j.request}\nResult · {value}")
             self.entry.clear()
             self.status("Task finished","See Activity for the response.")
             if self.read.isChecked() and rt.shutil.which("espeak-ng"):
@@ -529,7 +529,7 @@ class Desktop(Floating):
                 self.speaker.closeWriteChannel()
         elif kind=="repair":
             self.expand()
-            self.status("X11 client ready","Capture tests and offline demo passed. Try a named app in Dry run.")
+            self.status("X11 client ready","Client tests and offline demo passed. Try a named app in Dry run.")
             self.append(value)
         elif kind=="check":
             self.status("Test complete", "See Activity for results. No microphone or screen was used.")

@@ -64,6 +64,8 @@ def request(text, provider, mode, target, key=""):
             env.pop(k)
     env.update(FREEFALL_PROVIDER=provider, FREEFALL_DECIDER="local", FREEFALL_POINTER="off",
                FREEFALL_CONFIRMATIONS="true", PYTHONUNBUFFERED="1")
+    if mode == "background" and not compat.wayland():
+        env["FREEFALL_DESKTOP_REVIEW"] = "1"
     if vendor == "chatgpt" and os.environ.get("FREEFALL_CODEX_BIN"):
         env["FREEFALL_CODEX_BIN"] = os.environ["FREEFALL_CODEX_BIN"]
     if vendor in KEYS:
@@ -91,6 +93,7 @@ def stop_group(p):
 class Job:
     """One cancellable job per window. Only the worker reaps its own processes."""
     def __init__(self, notify):
+        self.request = None
         self.notify = notify
         self.cancel = threading.Event()
         self.answer = threading.Event()
@@ -166,8 +169,8 @@ class Job:
     def repair(self):
         def trial(path):
             args, env = request("hi", "fake:demo", "dry-run", "")
-            result = self.run(args, env, candidate=path)
-            return "X11 client passed the offline demo. Try a typed dry run.\n" + result
+            self.run(args, env, candidate=path)
+            return "X11 client passed the offline demo."
         return compat.build(self, ROOT, ENGINE, trial)
 
     def diagnose(self):
@@ -293,6 +296,10 @@ def summary(code, data):
         if any("capture stopped:" in part for part in details):
             hint = "App identity changed. Select the intended app again."
         raise RuntimeError("\n".join([hint] + details[-3:]))
+    if any(s.startswith("log: confirm false: desktop text review") for s in lines):
+        raise RuntimeError("Text insertion was not approved. Check the request and try again.")
+    if any(s.startswith("log: confirm false:") for s in lines):
+        raise RuntimeError("Freefall blocked an action it could not offer for review.")
     errors = [s for s in lines if re.search(
         r"ok=false|stopped:|brain error|first capture sent no frame|confirm false|^error:", s)]
     if code or errors:

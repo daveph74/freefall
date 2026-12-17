@@ -290,6 +290,14 @@ pub fn run_with_output(
     if !initial? {
         return Err("first capture sent no frame".into());
     }
+    // start() has already verified this launch's owner proof. Only the
+    // installed X11 desktop requests an interactive field review.
+    #[cfg(target_os = "linux")]
+    if verified && private_linux && !a.fake && a.mode == Mode::Background
+        && std::env::var("FREEFALL_DESKTOP_REVIEW").as_deref() == Ok("1")
+    {
+        c.desktop_request = Some(text.clone());
+    }
     c.send_text(text)?;
     let start = Instant::now();
     let outcome = wait_for_task(&mut c, Duration::from_secs(a.seconds), || start.elapsed());

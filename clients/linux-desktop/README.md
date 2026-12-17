@@ -1,10 +1,10 @@
 # Freefall Desktop for Linux
 
-A floating push-to-talk panel for the standard Freefall 0.3.0 Linux engine. This preview targets 64-bit Intel and AMD PCs running Linux Mint or Ubuntu. Version 0.1.1 adds an X11 repair for systems with older glibc, including Ubuntu 22.04 and Mint 21. X11 is the first choice for the global shortcut.
+A floating push-to-talk panel for the standard Freefall 0.3.0 Linux engine. This preview targets 64-bit Intel and AMD PCs running Linux Mint or Ubuntu. Version 0.1.3 adds a text review dialog and retains the X11 repair for systems with older glibc, including Ubuntu 22.04 and Mint 21. X11 is the first choice for the global shortcut.
 
 ![Freefall Desktop setup screen](panel.png)
 
-## Upgrading from 0.1.0 or 0.1.1
+## Upgrading from 0.1.0 through 0.1.2
 
 Quit the running app, install the new package over the previous one and reopen **Freefall Desktop**. The app reuses your model, voice installation and preferences. There is no need to uninstall the previous version.
 
@@ -12,7 +12,7 @@ On X11, select **Update X11 client → Build and test**. The upstream AppImage's
 
 The repair downloads the [release source](https://github.com/walidboulanouar/freefall/tree/8fc22dd0255aebf05d1aa777dd2920ebdcdd472a). Only files in the packaged manifest are extracted, after their Git blob hashes and sizes match. The two updated MIT source files from this fork, runner.rs and session.rs, are verified by SHA-256 and then substituted before compilation. It builds the X11-only target with Cargo's locked dependencies from crates.io. The Debian package depends on GCC and libc development headers. The repair can use an installed Rust 1.98 or later. Otherwise it verifies rustup-init against the pinned SHA-256 from [rust-lang/docker-rust](https://github.com/rust-lang/docker-rust/blob/master/stable/debian/12/Dockerfile) and uses a temporary Rust 1.98.1 toolchain with separate Cargo and rustup directories. The build does not edit shell profiles. Temporary build files are removed when the job returns.
 
-Native tests cover redraw delays, timeouts, immediate errors and monitor selection. An offline demo must report a verified engine and a successful simulated action before the candidate is installed at `~/.local/share/freefall-desktop/x11-0.3.0-r2`. The original AppImage installation stays intact. The updated client runs on X11 only. It does not enable Wayland on those systems. If a download or build fails, check Activity and retry after resolving the error.
+Native tests cover redraw delays, timeouts, immediate errors, monitor selection and the supported field command format. An offline demo must report a verified engine and a successful simulated action before the candidate is installed at `~/.local/share/freefall-desktop/x11-0.3.0-r3`. The original AppImage installation stays intact. The updated client runs on X11 only. It does not enable Wayland on those systems. If a download or build fails, check Activity and retry after resolving the error.
 
 For an independent microphone check, select the input in **Settings**, choose **Test mic → Start test** and speak for five seconds. Activity shows a local transcript. The test never sends a command. This works even before repairing the engine.
 
@@ -22,12 +22,18 @@ Keep a blank Xed window visible. Choose **Dry run**, enter `xed` as the target, 
 
 Try **Act in app** only after a successful named dry run. This mode needs exposed accessibility controls. It cannot type into every app or send unrestricted keyboard input. Voice recognition is independent. If the first pass finds no words, the local recogniser retries with a less restrictive speech threshold. Use **Settings → Test mic** to verify your input before issuing live requests.
 
+## Reviewing text in Xed
+
+Choose **Act in app** with target xed and a disposable document. Review the transcript and approve app access only if it is correct. If the engine asks for extra confirmation for typing in an unnamed text field, the installed X11 client opens a second dialog with the app, field number, original request and proposed text. Check the whole proposal. **Insert once** approves that one command. **Cancel**, Escape, closing the window or waiting 45 seconds denies it. Unexpected demo output disables insertion. Activity labels the submitted request separately from the result or error.
+
+This preview applies only to engine confirmation requests in verified private sessions. Routine typing can still run without a second prompt. Unsupported prompts, held keys and review payloads over 4096 bytes are refused. The helper receives its data over a private pipe and sends no text back. The client checks the approved command ID and line, then applies its usual accessibility and target checks. Approval does not guarantee that the app accepts the text.
+
 ## Install
 
 Open the Debian package with your package installer or run the following from the download directory.
 
 ```sh
-sudo apt install ./freefall-desktop_0.1.2_amd64.deb
+sudo apt install ./freefall-desktop_0.1.3_amd64.deb
 ```
 
 Launch **Freefall Desktop** from the application menu as your normal user.
@@ -43,7 +49,7 @@ Use the minus button to collapse the panel. Drag the background to move it. The 
 
 - The default microphone is read via PulseAudio or PipeWire's Pulse compatibility service for at most 30 seconds. Audio goes to local Whisper base.en on the CPU. Raw audio is held in memory. The optional eSpeak NG voice reads responses aloud. This is push-to-talk with a transcript review step, without continuous two-way streaming.
 - **ChatGPT · Codex** needs an installed Codex CLI, an eligible plan and a previous `codex login`. If your desktop cannot see the CLI, launch `freefall-desktop` in a terminal where Codex is available. **Ollama** needs a running vision model, for example `ollama pull qwen3-vl:4b`. Other providers take an editable model ID and a session key or the provider's usual API key environment variable. Availability and charges depend on the provider.
-- A real request can share the screen, accessible text and your command with the configured provider, even in dry run. A blank app name in dry run means **the entire screen**. Close sensitive windows first. The GUI asks before every real request. Freefall's own recipient prompt remains active and remembers accepted recipients. Keep port 8765 free. App control is scoped to one app. The upstream client refuses unrestricted Drive and denies risky action confirmations. The desktop preserves these restrictions.
+- A real request can share the screen, accessible text and your command with the configured provider, even in dry run. A blank app name in dry run means **the entire screen**. Close sensitive windows first. The GUI asks before every real request. Freefall's own recipient prompt remains active and remembers accepted recipients. Keep port 8765 free. App control is scoped to one app. Unrestricted Drive stays disabled. The X11 desktop supports the limited text review described above. Other requests for extra approval are denied.
 - Settings are saved through Qt under `~/.config/FreefallDesktop`. The GUI keeps API keys and its last 12 activity entries in memory only. Command text is passed to the upstream CLI as a process argument. Avoid dictating secrets. The upstream engine has its own configuration, logs and consent storage under `~/.config/freefall` and `~/.freefall`. Review any existing custom provider endpoints before use.
 - Setup verifies the GitHub release AppImage against the pinned SHA-256 before extracting it in `~/.local/share/freefall-desktop`. No FUSE is needed. A matching AppImage in `~/Downloads` or `~/.local/bin/freefall` is reused. Optional speech setup uses PyPI wheels in an isolated venv and a Hugging Face model in the normal user cache. Dependency and model downloads require trust in those services. After setup, dictation runs offline.
 - On Wayland the button is available, but placement and always-on-top behaviour depend on the compositor. Global Ctrl + Space is X11 only. Disable it if it conflicts with another application. A missing tray is fine. Check your desktop's input device and screen-sharing portal if capture fails.

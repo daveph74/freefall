@@ -119,7 +119,46 @@ fn refusal_hint(events: &[plan::PlannedEvent]) -> Option<&'static str> {
     }
 }
 
+// Only the canonical command produced by the pinned brain for an unnamed
+// text field. Round-trip through the executor's parser so ambiguous quoting,
+// held inputs, extra commands and other controls cannot be approved.
+#[cfg(target_os = "linux")]
+fn review_text(summary: &str) -> Option<(String, u32, String)> {
+    let line = summary.strip_suffix(" (field)")?;
+    let Line::TypeElement { n, text } = lines::parse(line).ok()? else {
+        return None;
+    };
+    let quoted = serde_json::to_string(&text).ok()?;
+    if n == 0 || line != format!("type #{n} {quoted}") {
+        return None;
+    }
+    Some((line.to_owned(), n, text))
+}
+
+#[cfg(target_os = "linux")]
+struct Review {
+    child: std::process::Child,
+    deadline: Instant,
+    confirm_id: String,
+    cmd_id: String,
+    line: String,
+}
+
+#[cfg(target_os = "linux")]
+impl Drop for Review {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
 pub struct Client<T: Transport> {
+    #[cfg(target_os = "linux")]
+    pub(crate) desktop_request: Option<String>,
+    #[cfg(target_os = "linux")]
+    review: Option<Review>,
+    #[cfg(target_os = "linux")]
+    reviewed: Option<(String, String)>,
     pub cfg: ClientConfig,
     t: T,
     b: Backends,
@@ -157,6 +196,12 @@ impl<T: Transport> Client<T> {
     pub fn new(cfg: ClientConfig, t: T, b: Backends) -> Self {
         let guard = FrameGuard::new(&cfg.scope);
         Client {
+            #[cfg(target_os = "linux")]
+            desktop_request: None,
+            #[cfg(target_os = "linux")]
+            review: None,
+            #[cfg(target_os = "linux")]
+            reviewed: None,
             cfg,
             t,
             b,
@@ -406,9 +451,85 @@ impl<T: Transport> Client<T> {
         )
     }
 
+    #[cfg(target_os = "linux")]
+    fn begin_review(&mut self, r: &ConfirmRequest) -> Option<Review> {
+        use std::io::Write;
+        use std::process::{Command, Stdio};
+
+        let request = self.desktop_request.as_ref()?;
+        let CaptureScope::Private { name, .. } = &self.cfg.scope else { return None };
+        if self.stopped || self.guard.tripped().is_some() || self.binding().is_none()
+            || self.cfg.owner_token.is_none() || self.cfg.mode != Mode::Background
+            || self.review.is_some() || self.reviewed.is_some()
+            || !r.countdown_s.is_finite() || r.countdown_s < 5.0
+        {
+            return None;
+        }
+        let cmd_id = r.cmd_id.as_ref().filter(|id| !id.is_empty())?;
+        let (line, field, text) = review_text(&r.summary)?;
+        let seconds = (r.countdown_s - 2.0).min(45.0) as u64;
+        let data = serde_json::to_vec(&json!({
+            "app": name, "request": request, "field": field, "text": text, "seconds": seconds
+        })).ok()?;
+        // One write of at most Linux PIPE_BUF to an empty pipe. No command,
+        // token or key in the helper's argv, environment or terminal output.
+        if data.len() > 4096 {
+            return None;
+        }
+        let mut helper = Command::new("/usr/bin/python3");
+        helper.args(["-EsB", "/usr/share/freefall-desktop/confirm.py"])
+            .env_clear().env("PATH", "/usr/bin:/bin").env("QT_QPA_PLATFORM", "xcb")
+            .stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null());
+        for key in ["DISPLAY", "XAUTHORITY", "HOME", "LANG", "XDG_RUNTIME_DIR"] {
+            if let Some(value) = std::env::var_os(key) {
+                helper.env(key, value);
+            }
+        }
+        let mut pending = Review {
+            deadline: Instant::now() + Duration::from_secs(seconds),
+            confirm_id: r.confirm_id.clone(),
+            cmd_id: cmd_id.clone(),
+            line,
+            child: helper.spawn().ok()?,
+        };
+        pending.child.stdin.take()?.write_all(&data).ok()?;
+        Some(pending)
+    }
+
+    // Keep servicing the socket, stop shortcut and target checks while the
+    // user reads the preview. Timeout, missing UI and crashes all deny.
+    #[cfg(target_os = "linux")]
+    fn poll_review(&mut self) -> Result<(), String> {
+        let Some(mut pending) = self.review.take() else { return Ok(()) };
+        let approved = if self.stopped || self.guard.tripped().is_some()
+            || Instant::now() >= pending.deadline
+        {
+            false
+        } else {
+            match pending.child.try_wait() {
+                Ok(None) => {
+                    self.review = Some(pending);
+                    return Ok(());
+                }
+                Ok(Some(status)) => status.code() == Some(42),
+                Err(_) => false,
+            }
+        };
+        if approved {
+            self.reviewed = Some((pending.cmd_id.clone(), pending.line.clone()));
+        }
+        self.log.push(format!("confirm {approved}: desktop text review"));
+        self.send(ev::CONFIRM_REPLY, &ConfirmReply {
+            confirm_id: pending.confirm_id.clone(),
+            approved,
+        })
+    }
+
     /// Receive and handle at most one message, and carry on after a `wait`
     /// that is over. Returns early when a `wait` ends before `timeout`.
     pub fn pump(&mut self, timeout: Duration) -> Result<Option<BrainEvent>, String> {
+        #[cfg(target_os = "linux")]
+        self.poll_review()?;
         let left = |t: Instant| t.saturating_duration_since(Instant::now());
         let timeout = self.wake.map_or(timeout, |t| timeout.min(left(t)));
         let text = match self.t.recv(timeout)? {
@@ -443,6 +564,18 @@ impl<T: Transport> Client<T> {
                 self.run_queue()?;
             }
             BrainEvent::ConfirmRequest(r) => {
+                #[cfg(target_os = "linux")]
+                if self.desktop_request.is_some() {
+                    if let Some(pending) = self.begin_review(r) {
+                        self.review = Some(pending);
+                        return Ok(());
+                    }
+                    self.log.push("confirm false: unavailable desktop review".into());
+                    return self.send(ev::CONFIRM_REPLY, &ConfirmReply {
+                        confirm_id: r.confirm_id.clone(),
+                        approved: false,
+                    });
+                }
                 let approved = self.cfg.confirm == ConfirmPolicy::Approve && !self.stopped;
                 self.log.push(format!("confirm {:?}: {}", approved, r.summary));
                 self.send(
@@ -539,6 +672,18 @@ impl<T: Transport> Client<T> {
     fn run(&mut self, c: &WireCommand) -> Result<Value, String> {
         if self.stopped {
             return Err("bad_command: stopped by the user".into());
+        }
+        #[cfg(target_os = "linux")]
+        {
+            if self.review.is_some() {
+                return Err("command received during text review".into());
+            }
+            if let Some((id, line)) = self.reviewed.take()
+                && (c.cmd_id != id || c.line != line)
+            {
+                self.stopped = true;
+                return Err("command changed after text review".into());
+            }
         }
         let line = lines::parse(&c.line).map_err(|e| format!("bad_command: {e}"))?;
         if !line.posts_input() {
@@ -805,6 +950,18 @@ impl<T: Transport> Drop for Client<T> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn desktop_review_requires_exact_field_command() {
+        let line = r#"type #8 "First\nSecond""#;
+        let parsed = review_text(&format!("{line} (field)")).unwrap();
+        assert_eq!(parsed, (line.to_string(), 8, "First\nSecond".to_string()));
+        for unsupported in ["press #8 (field)", "type #8 \"x\" (button)",
+                            "type #8 \"x\" (field) (held: ctrl)", "type #8 \"x\" press enter (field)"] {
+            assert!(review_text(unsupported).is_none());
+        }
+    }
 
     #[test]
     fn a_refusal_hint_needs_one_unambiguous_input_family() {
