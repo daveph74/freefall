@@ -1,6 +1,57 @@
-# Freefall Desktop handover · 17 December 2026
+# Freefall Desktop handover · 17 December 2026 (night)
 
-## Second machine (Mint 21.1, X11, glibc 2.35), evening of 17 December
+## Drive mode (Mint 21.1, X11, glibc 2.35, two or more 1920×1080 screens)
+
+Drive lets Freefall use the mouse and keyboard in **one app the person allows**. Design and build plan: [DRIVE-MODE.md](DRIVE-MODE.md). The first goal is "open Outlook in Chrome and type an email to Fred Jones", stopping at an approval dialog before Send.
+
+**State on this machine.** Package **0.1.9** is installed. Client **x11-0.3.0-r7** is built in `~/.local/share/freefall-desktop` from the branch, and r6 is still there. **0.1.10** is built at `~/Downloads/freefall-desktop_0.1.10_amd64.deb`; all seven client sources in it match their checksums. It has not been installed yet (it needs the person's password). Once it is, the panel uses r7 without another **Update X11 client**.
+
+**Verified live.** ChatGPT through Codex, the real Xed, on this desktop. The panel was driven through its own widgets, and Xed's text was read back over AT-SPI:
+
+- "Scroll down to the end of the document, then select all the text and type: Drive test passed" scrolled, pressed Select All, asked to approve `type "Drive test passed" (the focused element is unknown)`, and typed after **Allow once**. Xed held exactly `Drive test passed`. The dialog was checked from a screenshot and approved by script, as the person had allowed for a disposable Xed document.
+- Unanswered, the same dialog timed out and nothing was typed ("That step was not approved").
+- A file manager window opened over Xed mid-run: Freefall refused with "Another window was in front of the app", and the file was unchanged.
+
+**Verified in a hidden nested display** (Xephyr inside an unmapped window, metacity, a stand-in brain sending fixed commands to the real r6 client): click, type, Ctrl+A and scroll worked in Xed; a click on another app's window over Xed was refused and that app received nothing; a click on an unlisted spot was refused (`unnamed_control`); Xed's right-click menu was listed and usable.
+
+### Faults found and fixed tonight
+
+| Fault | Fix | Test |
+| --- | --- | --- |
+| The Linux e2e script's private D-Bus session inherited `DISPLAY=:0` and `/run/user/1000`. An accessibility launcher it started on demand took over the desktop's `at-spi/bus_0` socket and deleted it on exit, so apps started afterwards could not reach AT-SPI until the next login. | The private session gets its own runtime directory (`e2e.sh`, b8a0b53). The person logged out and in to restore the socket. | A decoy `bus_0` was deleted before the fix and kept after, with and without a window manager. |
+| `press #N` in Drive called the AT-SPI action. Xed's text view has none ("GetActions doesn't exist"), and on Mint 21 an AT-SPI action can crash GTK apps (at-spi2-atk 2.38). | On Linux, Drive presses with a left click on the middle of the re-read element, through the same app-only checks as any click (594654c). | `a_drive_press_clicks_the_middle_of_the_listed_control` |
+| An approved typing step failed with `no_frame_mapping`: new frames pushed its own frame out of the 16-frame history while the dialog was open. | Lines without a position (typing, keys) use the newest frame; pointer lines still need their own (42b6534). | `typing_approved_after_a_long_dialog_still_runs` |
+| The approved typing was then refused as "not in front": the dialog took the focus, and the window manager gave it to another window when it closed. | `Input::bring_forward`, called once after a Drive approval; X11 activates the target. `backend.rs` and `fakes.rs` joined the overlays (a5abde4). | `an_approved_drive_step_brings_the_app_forward_again` |
+
+### Next steps
+
+1. **The person's physical test** (needs their keyboard and mouse; XTest input from a script counts as the agent's). After installing 0.1.10: Drive, app `xed`, "Click at the end of the text, then press Enter 20 times, one at a time". Press **Esc twice** mid-run: Activity should say Esc twice stopped it. Run again and move the mouse: Activity should say they took over.
+2. **Typing asks every time.** The engine's gate treats a plain `type` as risky when it cannot tell the focused element, so an email may ask for To, Subject and Body as well as Send. Before the Outlook test, decide whether that is acceptable or whether the client should tell the engine which field has focus. The engine itself is upstream code and is not modified on this branch.
+3. **Chrome practice page.** Chrome is on the accessibility bus after the re-login (it appears in the AT-SPI app list). Check that a local page with To, Subject, Body and Send lists those controls, that Send opens the dialog, and that Cancel leaves it unsent.
+4. **Outlook in Chrome**, addressed to the person, stopping at the approval dialog. They decide whether to send. Never send a real message in a test.
+5. **Final whole-branch review** by a fresh reviewer, as the plan's execution skill requires. The decision log for it is `.superpowers/sdd/DRIVE-MODE/progress.md` (git-ignored, on this machine only); its rulings are summarised below.
+
+### Decisions made while building Drive
+
+- Pointer ownership uses `TranslateCoordinates` down from the root to the first window with `_NET_WM_PID`; keys need `GetInputFocus` to resolve to the target. Both compare pid and process start time. Releases always go out, and held keys are tracked so a refusal never leaves Ctrl down.
+- `activate` uses `_NET_ACTIVE_WINDOW` (source 2, timestamp 0; metacity warns but obeys) with a window manager, `set_input_focus` without. Keys wait up to 1.5 s for focus.
+- Drive needs X11, `--private <app>` and `--drive-consent`. The panel asks once per app per launch and never saves it. With auto-run on, a spoken request runs once the app is allowed; risky steps still ask.
+- The model is told Drive's limits ahead of the request, worded so the engine's `risky()` does not flag the preamble.
+- A Linux Drive press must land inside a listed element (`unnamed_control`). `hold mouse` is judged at the last point the agent moved to.
+- After **Allow once** the step waits until the person has not touched anything for 0.5 s (at most 3 s), so reaching for the dialog is not a takeover. A different step after an approval stops the session.
+- The e2e script falls back to Xephyr in a hidden parent window when Xvfb is missing, accepts `FREEFALL_E2E_WM`, and skips its AT-SPI press step with `FREEFALL_E2E_NO_AX_ACTIONS=1` (the at-spi2-atk crash above).
+- Self-tests must print exactly `test result: ok. 1 passed; 0 failed`. The new session tests live in `tests/session_fake.rs`, which the client build does not overlay, so they are not in `SELF_TESTS`.
+- r7 was rebuilt in place twice tonight instead of becoming r8: it never shipped and exists only on this machine.
+
+### Checks
+
+`cargo test --workspace` and `cargo clippy --workspace --all-targets -D warnings` pass in `clients/`, and `python3 -B -m unittest test_desktop` passes (47 tests). The nested e2e passes with and without metacity.
+
+`make ci` on this machine: lint, schema and Rust pass (the panel's Python was reformatted with ruff and its lint errors fixed; the pushed branch already failed lint before tonight). The Python step had 28 failures out of 5,073 tests, all in the brain's Codex and account tests, which this branch does not change. They pass with `umask 022`: this account's umask is 002, so the test folders are group-writable and the engine rightly refuses a `codex` found there. Run `(umask 022; make ci)` here. The leak check reports `C:\Users\me\new.txt` in `tests/test_windows_policy.py`, an upstream file unchanged since 0.3.0.
+
+## Earlier sessions
+
+### Second machine (Mint 21.1, X11, glibc 2.35), evening of 17 December
 
 A first install: this machine had no package, settings or voice model. Package **0.1.7** is installed, with engine **0.3.0** and Whisper base.en. The **0.1.8** candidate and its launcher **x11-0.3.0-r5/AppRun** are built and tested. Its installation needs the user's password.
 
@@ -25,24 +76,24 @@ The panel was driven through its own widgets, and **Insert once** was clicked by
 
 Still open: a spoken request carried through to an insertion in one run, and apps other than Xed. Scrolling, shortcuts, the pointer and switching apps need Drive mode. The Linux client has an XTest backend for it, but `parse_args` in runner.rs refuses Drive until a consent flow exists.
 
-## First machine
+### First machine
 
 Resume with the **named Xed dry run** below. This Mint X11 machine (glibc 2.35) has desktop package **0.1.3** installed, with engine **0.3.0** and native launcher **x11-0.3.0-r3/AppRun**. The **0.1.4** Debian candidate uses the same r3 launcher. Its installation still needs the user's approval.
 
-## Changes on `linux-desktop`
+### Changes on `linux-desktop`
 
 | Commit | Problem and fix | Verification |
 | --- | --- | --- |
 | `66506af` | Mint's qt5ct theme tried to open the display during offscreen Qt tests and icon generation. Both now clear the theme for those processes. | All 28 tests passed with the display disabled, and the rebuilt 0.1.3 package contents matched the installed candidate. |
 | `1b6b77d` | Two X11 repairs could build concurrently and the second could fail with `ENOTEMPTY` while publishing r3. The updater now locks the shared data directory before checking or building the launcher. | The regression test starts an overlapping repair and checks that interruption permits a retry. All 29 tests passed and the 0.1.4 amd64 package built. |
 
-## Evidence from this machine
+### Evidence from this machine
 
 - The updater compiled r3 with its temporary Rust toolchain. Its targeted native checks for initial capture, monitor selection and field command parsing passed, followed by the offline demo on a simulated screen.
 - The installed local Whisper model recognized synthetic speech. The user also ran **Test mic** and reported a transcript from the physical microphone. A separate short recording triggered the minimum-duration check.
 - A submitted scroll request received two successful engine acknowledgements. The visible effect in the target application still needs verification. The source of the unexpected multiline demo text reported during earlier testing is also open.
 
-## Resume testing
+### Resume testing (first machine)
 
 1. Open a disposable blank Xed document with only that document visible in Xed. In Freefall select **Dry run**, target `xed`, and ask it to describe the editor window. Have the user review the sharing prompt and verify the description and blank document.
 2. Switch to **Act in app** with the same target. Ask for `Alpha` and `Bravo` on separate lines. Compare Activity's submitted request with the proposal. If a field review appears, cancel once and check the document. Repeat and choose **Insert once** only for the expected text and field. Confirm both lines in Xed. If the engine performs routine typing directly, record that path and follow the simulated confirmation checks in [LOCAL-TESTING.md](LOCAL-TESTING.md).

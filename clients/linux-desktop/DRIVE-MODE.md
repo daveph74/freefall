@@ -99,9 +99,9 @@ Files: `clients/linux-desktop/app.py`, `runtime.py`, `test_desktop.py`, `README.
 
 ### Task 6: prove it
 
-- [ ] Nested X server with the real Xed and a scripted model: click, scroll, type and Ctrl+A work; the attempts from Task 1 fail; Esc twice stops during typing.
-- [ ] Version 0.1.9. Build the package and ask the user to install it.
-- [ ] Real desktop, disposable Xed document, ChatGPT: scroll, select all, type. The user tests Esc twice and taking over with the mouse.
+- [x] Nested X server with the real Xed and a scripted model: click, scroll, type and Ctrl+A work; the attempts from Task 1 fail. Esc twice cannot be tested there (script keys count as the agent's): session tests cover it, and the user's physical test is open.
+- [x] Version 0.1.9. Build the package and ask the user to install it.
+- [ ] Real desktop, disposable Xed document, ChatGPT: scroll, select all, type (done, 0.1.10/r7). The user tests Esc twice and taking over with the mouse (open).
 - [ ] Chrome with a local practice page that has To, Subject, Body and Send: check that Chrome lists its controls. If it does not, stop and record what it needs before going on. Send must open the dialog, and Cancel must leave the page unsent.
 - [ ] Outlook in Chrome, addressed to the user: the draft is correct and the approval dialog is waiting. The user decides whether to send.
 - [ ] Run `make ci`. Update HANDOVER.md and README.md. Commit.
