@@ -15,6 +15,7 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 use freefall_client_core::backend::{Accessibility, AxAction, Capture, Input};
+use freefall_client_core::lines::Button;
 use freefall_client_core::plan::PlannedEvent;
 use freefall_client_core::privacy::{CaptureScope, ProcessProbe, TargetBinding, element_table, plan_capture};
 use freefall_client_core::protocol::Mode;
@@ -150,24 +151,29 @@ fn xvfb_end_to_end() {
 
     // 5. Background mode acts through AT-SPI without the pointer.
     let el = |t: &str| table.iter().find(|e| e.title.as_deref() == Some(t)).unwrap().clone();
-    assert_eq!(ax.act(target, &el("Press me"), &AxAction::Press), Ok("ax-press"));
-    wait_for("the press", || status("FREEFALL_FIXTURE_STATUS")["pressed"] == 1);
-    assert_eq!(ax.act(target, &el("Name"), &AxAction::Focus), Ok("ax-focus"));
-    assert_eq!(
-        ax.act(target, &el("Name"), &AxAction::Insert("Ada".into())),
-        Ok("ax-insert")
-    );
-    wait_for("the text", || {
-        status("FREEFALL_FIXTURE_STATUS")["name"]
-            .as_str()
-            .unwrap_or("")
-            .contains("Ada")
-    });
-    assert_eq!(
-        status("FREEFALL_OTHER_STATUS")["pressed"],
-        0,
-        "the other app was not touched"
-    );
+    // at-spi2-atk 2.38 (Ubuntu 22.04, Linux Mint 21) aborts the GTK app on an
+    // AT-SPI action: FREEFALL_E2E_NO_AX_ACTIONS=1 skips this step there.
+    let ax_actions = std::env::var("FREEFALL_E2E_NO_AX_ACTIONS").as_deref() != Ok("1");
+    if ax_actions {
+        assert_eq!(ax.act(target, &el("Press me"), &AxAction::Press), Ok("ax-press"));
+        wait_for("the press", || status("FREEFALL_FIXTURE_STATUS")["pressed"] == 1);
+        assert_eq!(ax.act(target, &el("Name"), &AxAction::Focus), Ok("ax-focus"));
+        assert_eq!(
+            ax.act(target, &el("Name"), &AxAction::Insert("Ada".into())),
+            Ok("ax-insert")
+        );
+        wait_for("the text", || {
+            status("FREEFALL_FIXTURE_STATUS")["name"]
+                .as_str()
+                .unwrap_or("")
+                .contains("Ada")
+        });
+        assert_eq!(
+            status("FREEFALL_OTHER_STATUS")["pressed"],
+            0,
+            "the other app was not touched"
+        );
+    }
     assert_eq!(x.pointer().unwrap(), pointer_before, "the pointer did not move");
 
     // 6. Esc twice monitor: XInput2 raw events arrive, and XTest (agent)
@@ -176,11 +182,12 @@ fn xvfb_end_to_end() {
     start_monitor(tx).unwrap();
     std::thread::sleep(Duration::from_millis(200));
     let mut xtest = XTestInput::new(X11::connect().unwrap()).unwrap();
+    x.activate(target).unwrap();
     let esc = [
         PlannedEvent::KeyDown { key: "escape".into() },
         PlannedEvent::KeyUp { key: "escape".into() },
     ];
-    xtest.post(&esc, Mode::Drive, None).unwrap();
+    xtest.post(&esc, Mode::Drive, Some(target)).unwrap();
     let mut seen = Vec::new();
     wait_for("the raw Escape", || {
         seen.extend(monitor.drain());
@@ -190,6 +197,107 @@ fn xvfb_end_to_end() {
         seen.iter().all(|u| u.tag == EVENT_TAG),
         "XTest input is tagged as the agent's: {seen:?}"
     );
+
+    // 6b. Drive input reaches the target app only. The target is at
+    //     (100, 100) 400x300, the other app at (300, 200) on top of it.
+    assert_eq!(xtest.post(&esc, Mode::Drive, None), Err("no_target_app".into()));
+    let at = |e: &freefall_client_core::protocol::AxElement| {
+        (
+            (plan.region[0] + e.x as f64 + 30.0),
+            (plan.region[1] + e.y as f64 + e.h as f64 / 2.0),
+        )
+    };
+    let click = |x: f64, y: f64| {
+        vec![
+            PlannedEvent::MouseMove { x, y },
+            PlannedEvent::MouseDown { button: Button::Left },
+            PlannedEvent::MouseUp { button: Button::Left },
+        ]
+    };
+    // The other app in front (a window manager raises it; without one it
+    // is on top already).
+    x.activate(other).unwrap();
+    std::thread::sleep(Duration::from_millis(300));
+    let pressed = |var: &str| status(var)["pressed"].as_u64().unwrap();
+    let off = |r: Result<&'static str, String>| r.is_err_and(|e| e.starts_with("off_target_window"));
+    // The other app's own area, and the target's area under the other app.
+    assert!(off(xtest.post(&click(600.0, 450.0), Mode::Drive, Some(target))));
+    assert!(off(xtest.post(&click(450.0, 300.0), Mode::Drive, Some(target))));
+    let p = x.pointer().unwrap();
+    assert!(
+        p != (600, 450) && p != (450, 300),
+        "the pointer never went off the target: {p:?}"
+    );
+    // A window with no owner (no _NET_WM_PID) over the target.
+    let raw = x11rb::rust_connection::RustConnection::connect(None).unwrap().0;
+    {
+        use x11rb::connection::Connection;
+        use x11rb::protocol::xproto::{ConnectionExt, CreateWindowAux, WindowClass};
+        use x11rb::wrapper::ConnectionExt as _;
+        let root = raw.setup().roots[0].root;
+        let w = raw.generate_id().unwrap();
+        raw.create_window(
+            0,
+            w,
+            root,
+            110,
+            110,
+            40,
+            40,
+            0,
+            WindowClass::INPUT_OUTPUT,
+            0,
+            &CreateWindowAux::new().override_redirect(1).background_pixel(0x00ff00),
+        )
+        .unwrap();
+        raw.map_window(w).unwrap();
+        raw.sync().unwrap();
+    }
+    assert!(off(xtest.post(&click(130.0, 130.0), Mode::Drive, Some(target))));
+    drop(raw);
+    // Keys while the other app has the keyboard.
+    let typed = |t: &str| vec![PlannedEvent::Unicode { text: t.into() }];
+    assert!(off(xtest.post(&typed("zz"), Mode::Drive, Some(target))));
+    assert_eq!(
+        status("FREEFALL_OTHER_STATUS")["name"],
+        "",
+        "nothing typed into the other app"
+    );
+    // A click on the target's own button goes through (and raises it).
+    let before = pressed("FREEFALL_FIXTURE_STATUS");
+    let (bx, by) = at(&el("Press me"));
+    assert_eq!(xtest.post(&click(bx, by), Mode::Drive, Some(target)), Ok("hid-events"));
+    wait_for("the click on the target's button", || {
+        pressed("FREEFALL_FIXTURE_STATUS") == before + 1
+    });
+    // Focus moves to the other app part way through typing: the rest stops.
+    x.activate(target).unwrap();
+    let (nx, ny) = at(&el("Name"));
+    xtest.post(&click(nx, ny), Mode::Drive, Some(target)).unwrap();
+    wait_for("the click into Name", || {
+        status("FREEFALL_FIXTURE_STATUS")["focus"] == "Name"
+    });
+    let mut halves = typed("Bo");
+    halves.push(PlannedEvent::Sleep { ms: 600 });
+    halves.extend(typed("Cy"));
+    let switch = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(250));
+        X11::connect().unwrap().activate(other).unwrap();
+    });
+    assert!(off(xtest.post(&halves, Mode::Drive, Some(target))));
+    switch.join().unwrap();
+    let name = status("FREEFALL_FIXTURE_STATUS")["name"].as_str().unwrap().to_string();
+    assert!(
+        name.ends_with("Bo"),
+        "the first half went in, the rest did not: {name:?}"
+    );
+    assert_eq!(
+        status("FREEFALL_OTHER_STATUS")["name"],
+        "",
+        "nothing typed into the other app"
+    );
+    assert!(xtest.held().is_empty(), "nothing left held");
+    x.activate(target).unwrap();
 
     // 7. The whole client against the real brain (fake model), Private mode.
     if let Ok(python) = std::env::var("FREEFALL_PYTHON") {

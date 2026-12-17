@@ -146,6 +146,15 @@ pub fn take_max_width(args: Vec<String>) -> Result<(Vec<String>, Option<u32>), S
     Ok((rest, width))
 }
 
+/// Drive posts input with XTest, which keeps it to the target app only on
+/// X11; the Wayland portal has no such check, so Drive is refused there.
+pub fn drive_display(mode: Mode, server: display::DisplayServer) -> Result<(), String> {
+    match (mode, server) {
+        (Mode::Drive, display::DisplayServer::Wayland) => Err("drive mode needs an X11 session".into()),
+        _ => Ok(()),
+    }
+}
+
 /// Run against the brain with the real Linux backends.
 pub fn run_real(a: &Args, output: impl FnMut(String)) -> Result<(), String> {
     let real = real_backends(a.mode, a.private.as_deref())?;
@@ -251,6 +260,7 @@ mod linux {
 
     pub fn build(mode: Mode, private: Option<&str>) -> Result<Real, String> {
         let server = display::detect(&|k| std::env::var(k).ok());
+        drive_display(mode, server)?;
         let probe = ProcProbe;
         let (monitor, tx) = ChannelMonitor::new();
         // AT-SPI only in Private mode: full screen reads no app's tree, so it
@@ -284,6 +294,11 @@ mod linux {
                     Ok(()) => (Some(monitor), None),
                     Err(err) => (None, Some(err)),
                 };
+                // Once, at the start: the app comes forward from behind the
+                // panel. Never again, so switching away stops the keys.
+                if let (Mode::Drive, Some(t), Some(_)) = (mode, target, monitor.as_ref()) {
+                    x11::X11::connect()?.activate(t)?;
+                }
                 Ok(Real {
                     backends: Backends {
                         capture: Box::new(capture),
@@ -375,6 +390,17 @@ mod tests {
 
     fn s(v: &[&str]) -> Vec<String> {
         v.iter().map(|x| x.to_string()).collect()
+    }
+
+    #[test]
+    fn drive_runs_on_x11_only() {
+        use crate::display::DisplayServer;
+        assert_eq!(
+            drive_display(Mode::Drive, DisplayServer::Wayland),
+            Err("drive mode needs an X11 session".into())
+        );
+        assert!(drive_display(Mode::Drive, DisplayServer::X11).is_ok());
+        assert!(drive_display(Mode::Background, DisplayServer::Wayland).is_ok());
     }
 
     #[test]

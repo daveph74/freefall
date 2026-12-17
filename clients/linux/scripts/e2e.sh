@@ -41,12 +41,28 @@ cleanup() {
 trap cleanup EXIT
 
 # Xvfb selects an unused display and writes the number once it is ready.
-Xvfb -displayfd 3 -screen 0 1280x800x24 -nolisten tcp +extension COMPOSITE +extension RANDR \
-  3>"$SCRATCH/display" >"$SCRATCH/xvfb.log" 2>&1 &
+# Without Xvfb, a nested Xephyr window (on the current display) does the same.
+if command -v Xvfb >/dev/null || [ -z "${DISPLAY:-}" ] || ! command -v Xephyr >/dev/null; then
+  Xvfb -displayfd 3 -screen 0 1280x800x24 -nolisten tcp +extension COMPOSITE +extension RANDR \
+    3>"$SCRATCH/display" >"$SCRATCH/xvfb.log" 2>&1 &
+else
+  # Xephyr draws into an unmapped window of the current display, so the
+  # real pointer and keyboard never reach the test server.
+  "$FIXTURE_PYTHON" -I -c '
+import signal, sys
+from Xlib import display, X
+d = display.Display(); root = d.screen().root
+w = root.create_window(0, 0, 1280, 800, 0, d.screen().root_depth, X.InputOutput, X.CopyFromParent)
+d.flush(); print(w.id, flush=True); signal.pause()' >"$SCRATCH/parent" 2>"$SCRATCH/parent.log" &
+  PIDS+=($!)
+  for _ in $(seq 100); do [ -s "$SCRATCH/parent" ] && break; sleep 0.05; done
+  Xephyr -parent "$(cat "$SCRATCH/parent")" -displayfd 3 -screen 1280x800x24 -nolisten tcp -no-host-grab \
+    +extension COMPOSITE +extension RANDR 3>"$SCRATCH/display" >"$SCRATCH/xvfb.log" 2>&1 &
+fi
 PIDS+=($!)
 for _ in $(seq 100); do
   [ -s "$SCRATCH/display" ] && break
-  kill -0 "${PIDS[0]}" 2>/dev/null || break
+  kill -0 "${PIDS[-1]}" 2>/dev/null || break
   sleep 0.05
 done
 if ! read -r DISPLAY_NUM <"$SCRATCH/display" || [[ ! "$DISPLAY_NUM" =~ ^[0-9]+$ ]]; then
@@ -56,6 +72,13 @@ if ! read -r DISPLAY_NUM <"$SCRATCH/display" || [[ ! "$DISPLAY_NUM" =~ ^[0-9]+$ 
 fi
 printf 'Xvfb ready on display :%s\n' "$DISPLAY_NUM"
 export DISPLAY=":$DISPLAY_NUM"
+# Optional window manager (FREEFALL_E2E_WM=metacity): real desktops have one,
+# and keyboard focus and stacking then go through it.
+if [ -n "${FREEFALL_E2E_WM:-}" ]; then
+  "$FREEFALL_E2E_WM" >"$SCRATCH/wm.log" 2>&1 &
+  PIDS+=($!)
+  sleep 1
+fi
 
 # The accessibility bus (at-spi2-core). The registry daemon starts on demand.
 LAUNCHER=""

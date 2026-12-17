@@ -12,7 +12,7 @@ use std::sync::mpsc::Sender;
 use std::time::Instant;
 
 use freefall_client_core::backend::{Capture, Frame, Input};
-use freefall_client_core::plan::PlannedEvent;
+use freefall_client_core::plan::{Held, PlannedEvent};
 use freefall_client_core::privacy::{CapturePlan, ProcessProbe, TargetBinding, WindowInfo};
 use freefall_client_core::protocol::{DisplayInfo, Mode};
 use x11rb::connection::{Connection, RequestConnection};
@@ -46,6 +46,8 @@ struct Atoms {
     wm_pid: u32,
     wm_state: u32,
     wm_state_hidden: u32,
+    active_window: u32,
+    supporting_wm_check: u32,
 }
 
 /// One X connection with what every backend needs from it.
@@ -69,6 +71,8 @@ impl X11 {
             wm_pid: atom(b"_NET_WM_PID")?,
             wm_state: atom(b"_NET_WM_STATE")?,
             wm_state_hidden: atom(b"_NET_WM_STATE_HIDDEN")?,
+            active_window: atom(b"_NET_ACTIVE_WINDOW")?,
+            supporting_wm_check: atom(b"_NET_SUPPORTING_WM_CHECK")?,
         };
         Ok(X11 {
             conn,
@@ -131,6 +135,84 @@ impl X11 {
             viewable: attrs.map_state == MapState::VIEWABLE,
             hidden,
         })
+    }
+
+    fn pid_of(&self, w: Window) -> Option<u32> {
+        self.prop32(w, self.atoms.wm_pid, AtomEnum::CARDINAL, 1)
+            .first()
+            .copied()
+    }
+
+    /// The process whose window gets pointer input at root point (x, y):
+    /// down from the root through the topmost window containing the point,
+    /// the first `_NET_WM_PID` found. None when no window there names one.
+    pub fn owner_at(&self, x: i16, y: i16) -> Option<u32> {
+        let mut w = self.root;
+        for _ in 0..32 {
+            let r = self.conn.translate_coordinates(self.root, w, x, y).ok()?.reply().ok()?;
+            if r.child == x11rb::NONE {
+                return None;
+            }
+            w = r.child;
+            if let Some(pid) = self.pid_of(w) {
+                return Some(pid);
+            }
+        }
+        None
+    }
+
+    /// The process whose window has the keyboard focus (XTest keys go
+    /// there): up from the focus window to the first `_NET_WM_PID`. None for
+    /// no focus or focus following the pointer.
+    pub fn owner_of_focus(&self) -> Option<u32> {
+        let mut w = self.conn.get_input_focus().ok()?.reply().ok()?.focus;
+        for _ in 0..32 {
+            if w == x11rb::NONE || w == 1 || w == self.root {
+                return None; // None, PointerRoot or the root itself
+            }
+            if let Some(pid) = self.pid_of(w) {
+                return Some(pid);
+            }
+            w = self.conn.query_tree(w).ok()?.reply().ok()?.parent;
+        }
+        None
+    }
+
+    /// Bring the target's topmost visible window forward and give it the
+    /// keyboard: ask the window manager (`_NET_ACTIVE_WINDOW`) when there is
+    /// one, else set the input focus directly.
+    pub fn activate(&self, target: TargetBinding) -> Result<(), String> {
+        if ProcProbe.start_time(target.pid) != Some(target.start_time) {
+            return Err("the target app is no longer running".into());
+        }
+        let w = self
+            .list()
+            .into_iter()
+            .rev()
+            .find(|w| w.viewable && !w.hidden && w.pid == Some(target.pid))
+            .ok_or("no visible window of the target app")?;
+        let managed = !self
+            .prop32(self.root, self.atoms.supporting_wm_check, AtomEnum::WINDOW, 1)
+            .is_empty();
+        if managed {
+            // Source 2: a pager, so the window manager does not refuse it
+            // as focus stealing.
+            let msg = xproto::ClientMessageEvent::new(32, w.id, self.atoms.active_window, [2, 0, 0, 0, 0]);
+            self.conn
+                .send_event(
+                    false,
+                    self.root,
+                    EventMask::SUBSTRUCTURE_REDIRECT | EventMask::SUBSTRUCTURE_NOTIFY,
+                    msg,
+                )
+                .map_err(e)?;
+        } else {
+            self.conn
+                .set_input_focus(xproto::InputFocus::PARENT, w.id, x11rb::CURRENT_TIME)
+                .map_err(e)?;
+        }
+        self.conn.sync().map_err(e)?;
+        Ok(())
     }
 
     /// Managed windows bottom to top (`_NET_CLIENT_LIST_STACKING`, else
@@ -588,6 +670,58 @@ impl Capture for X11Capture {
 /// the focused window. Refuses while the user holds a modifier.
 pub struct XTestInput {
     x: X11,
+    held: Held,
+}
+
+/// How long a key press waits for the target to get the keyboard back (an
+/// approval dialog just closed, the window manager is still switching).
+const FOCUS_WAIT: std::time::Duration = std::time::Duration::from_millis(1500);
+
+/// [`input::drive`]'s view of the X server for one batch to `target`.
+struct Checked<'a> {
+    input: &'a XTestInput,
+    target: TargetBinding,
+}
+
+impl Checked<'_> {
+    fn is_target(&self, pid: Option<u32>) -> bool {
+        pid == Some(self.target.pid) && ProcProbe.start_time(self.target.pid) == Some(self.target.start_time)
+    }
+}
+
+impl input::Sink for Checked<'_> {
+    fn send(&mut self, op: &Op) -> Result<(), String> {
+        self.input.send(op)
+    }
+    fn cursor(&self) -> Result<(f64, f64), String> {
+        let (x, y) = self.input.x.pointer()?;
+        Ok((x as f64, y as f64))
+    }
+    fn on_target(&self, x: f64, y: f64) -> bool {
+        let fits = |v: f64| v.is_finite() && v >= 0.0 && v <= i16::MAX as f64;
+        fits(x) && fits(y) && self.is_target(self.input.x.owner_at(x.floor() as i16, y.floor() as i16))
+    }
+    fn focused(&self) -> bool {
+        self.is_target(self.input.x.owner_of_focus())
+    }
+}
+
+/// Unchecked: only for letting go.
+struct Release<'a>(&'a XTestInput);
+
+impl input::Sink for Release<'_> {
+    fn send(&mut self, op: &Op) -> Result<(), String> {
+        self.0.send(op)
+    }
+    fn cursor(&self) -> Result<(f64, f64), String> {
+        Ok((0.0, 0.0))
+    }
+    fn on_target(&self, _: f64, _: f64) -> bool {
+        false
+    }
+    fn focused(&self) -> bool {
+        false
+    }
 }
 
 impl XTestInput {
@@ -596,12 +730,22 @@ impl XTestInput {
             .extension_information(x11rb::protocol::xtest::X11_EXTENSION_NAME)
             .map_err(e)?
             .ok_or("the X server lacks XTest")?;
-        Ok(XTestInput { x })
+        Ok(XTestInput {
+            x,
+            held: Held::default(),
+        })
     }
 
+    /// A modifier is down that the agent did not put down itself.
     fn user_holds_modifier(&self) -> Result<bool, String> {
         let keys = self.x.conn.query_keymap().map_err(e)?.reply().map_err(e)?.keys;
-        for sym in keysyms::MODIFIERS {
+        let ours: Vec<u32> = self
+            .held
+            .keys()
+            .iter()
+            .filter_map(|k| keysyms::keysym(k).ok())
+            .collect();
+        for sym in keysyms::MODIFIERS.into_iter().filter(|s| !ours.contains(s)) {
             for (code, _) in self.x.keycodes_for(sym)? {
                 if keys[(code / 8) as usize] & (1 << (code % 8)) != 0 {
                     return Ok(true);
@@ -609,6 +753,34 @@ impl XTestInput {
             }
         }
         Ok(false)
+    }
+
+    /// One operation, unchecked ([`input::drive`] checks first).
+    fn send(&self, op: &Op) -> Result<(), String> {
+        match *op {
+            Op::Motion { x, y } => self.fake(xproto::MOTION_NOTIFY_EVENT, 0, x.floor() as i16, y.floor() as i16),
+            Op::Button { button, press } => {
+                let kind = if press {
+                    xproto::BUTTON_PRESS_EVENT
+                } else {
+                    xproto::BUTTON_RELEASE_EVENT
+                };
+                self.fake(kind, keysyms::x_button(button), 0, 0)
+            }
+            Op::Scroll { x_button, count } => {
+                for _ in 0..count {
+                    self.fake(xproto::BUTTON_PRESS_EVENT, x_button, 0, 0)?;
+                    self.fake(xproto::BUTTON_RELEASE_EVENT, x_button, 0, 0)?;
+                }
+                Ok(())
+            }
+            Op::Key { keysym, press } => self.key(keysym, press),
+            Op::Sleep { ms } => {
+                self.x.conn.flush().map_err(e)?;
+                std::thread::sleep(std::time::Duration::from_millis(ms));
+                Ok(())
+            }
+        }
     }
 
     fn fake(&self, kind: u8, detail: u8, x: i16, y: i16) -> Result<(), String> {
@@ -686,37 +858,48 @@ impl Input for XTestInput {
         if mode != Mode::Drive {
             return input::ElementsOnly.post(events, mode, target);
         }
+        let target = target.ok_or("no_target_app")?;
         if self.user_holds_modifier()? {
             return Err("bad_command: the user holds a modifier key".into());
         }
-        for op in input::ops(events)? {
-            match op {
-                Op::Motion { x, y } => {
-                    self.fake(xproto::MOTION_NOTIFY_EVENT, 0, x.floor() as i16, y.floor() as i16)?;
-                }
-                Op::Button { button, press } => {
-                    let kind = if press {
-                        xproto::BUTTON_PRESS_EVENT
-                    } else {
-                        xproto::BUTTON_RELEASE_EVENT
-                    };
-                    self.fake(kind, keysyms::x_button(button), 0, 0)?;
-                }
-                Op::Scroll { x_button, count } => {
-                    for _ in 0..count {
-                        self.fake(xproto::BUTTON_PRESS_EVENT, x_button, 0, 0)?;
-                        self.fake(xproto::BUTTON_RELEASE_EVENT, x_button, 0, 0)?;
-                    }
-                }
-                Op::Key { keysym, press } => self.key(keysym, press)?,
-                Op::Sleep { ms } => {
-                    self.x.conn.flush().map_err(e)?;
-                    std::thread::sleep(std::time::Duration::from_millis(ms));
-                }
+        let checked = Checked { input: self, target };
+        let types = input::ops(events)?
+            .iter()
+            .any(|op| matches!(op, Op::Key { press: true, .. }));
+        if types && !input::Sink::focused(&checked) {
+            let until = Instant::now() + FOCUS_WAIT;
+            while Instant::now() < until && !input::Sink::focused(&checked) {
+                std::thread::sleep(std::time::Duration::from_millis(50));
             }
         }
+        let mut held = std::mem::take(&mut self.held);
+        let result = input::drive(events, &mut held, &mut Checked { input: self, target });
+        self.held = held;
         self.x.conn.sync().map_err(e)?;
+        result?;
         Ok("hid-events")
+    }
+
+    fn held(&self) -> Vec<String> {
+        self.held.names()
+    }
+
+    fn release_all(&mut self) -> Result<Vec<String>, String> {
+        let names = self.held.names();
+        let events = self.held.release_events();
+        self.held.clear();
+        for op in input::ops(&events)? {
+            self.send(&op)?;
+        }
+        self.x.conn.sync().map_err(e)?;
+        Ok(names)
+    }
+
+    fn let_go(&mut self) -> Result<Vec<String>, String> {
+        let mut held = std::mem::take(&mut self.held);
+        let names = input::let_go(&mut held, &mut Release(self));
+        self.x.conn.sync().map_err(e)?;
+        names
     }
 }
 

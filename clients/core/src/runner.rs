@@ -300,7 +300,7 @@ pub fn run_with_output(
     }
     let elements_only = private_linux && !a.fake
         && std::env::var("FREEFALL_DESKTOP_ELEMENTS").as_deref() == Ok("1");
-    c.send_text(&outgoing(&text, elements_only))?;
+    c.send_text(&outgoing(text, elements_only))?;
     let start = Instant::now();
     let outcome = wait_for_task(&mut c, Duration::from_secs(a.seconds), || start.elapsed());
     // Exit: let go of anything the agent still holds (the Drop does it too,
