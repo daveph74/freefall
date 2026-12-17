@@ -298,14 +298,15 @@ pub fn run_with_output(
         return Err("first capture sent no frame".into());
     }
     // start() has already verified this launch's owner proof. Only the
-    // installed X11 desktop requests an interactive field review.
+    // installed X11 desktop shows its approval dialog.
     #[cfg(target_os = "linux")]
-    if verified
-        && private_linux
-        && !a.fake
-        && a.mode == Mode::Background
-        && std::env::var("FREEFALL_DESKTOP_REVIEW").as_deref() == Ok("1")
-    {
+    if desktop_review(
+        a.mode,
+        verified,
+        private_linux,
+        a.fake,
+        std::env::var("FREEFALL_DESKTOP_REVIEW").as_deref() == Ok("1"),
+    ) {
         c.desktop_request = Some(text.clone());
     }
     let limits = if !private_linux || a.fake {
@@ -409,6 +410,14 @@ fn outgoing(text: &str, limits: Limits) -> String {
              around it: say in done what stopped you. The user's request: {text}"
         ),
     }
+}
+
+/// Does the desktop's approval dialog answer the brain's confirmation
+/// requests? Act in app (a text insertion) and Drive (one step), for one
+/// app, the brain this launch started and the desktop panel only.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn desktop_review(mode: Mode, verified: bool, private_linux: bool, fake: bool, panel: bool) -> bool {
+    matches!(mode, Mode::Background | Mode::Drive) && verified && private_linux && !fake && panel
 }
 
 /// Drive consent goes to the brain only when the person gave it and the
@@ -524,6 +533,23 @@ mod tests {
                 true
             ));
         }
+    }
+
+    #[test]
+    fn the_desktop_reviews_drive_and_act_in_app_steps() {
+        assert!(desktop_review(Mode::Drive, true, true, false, true));
+        assert!(desktop_review(Mode::Background, true, true, false, true));
+        assert!(!desktop_review(Mode::DryRun, true, true, false, true));
+        assert!(
+            !desktop_review(Mode::Drive, false, true, false, true),
+            "unverified brain"
+        );
+        assert!(!desktop_review(Mode::Drive, true, false, false, true), "not one app");
+        assert!(!desktop_review(Mode::Drive, true, true, true, true), "fake backends");
+        assert!(
+            !desktop_review(Mode::Drive, true, true, false, false),
+            "not the desktop panel"
+        );
     }
 
     #[test]

@@ -256,7 +256,7 @@ class Runtime(unittest.TestCase):
             self.assertIn("--locked",args)
             self.assertIn("wait_for_private_frame", (cwd/"clients/core/src/runner.rs").read_text())
             if args[1]=="test":
-                return "test result: ok. 1 passed"
+                return "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 63 filtered out"
             binary=cwd/"target/release/freefall-linux"
             binary.parent.mkdir(parents=True)
             binary.write_text("#!/bin/sh\necho 'brain verified: ok'\necho 'cmd ok=true dry run'\n")
@@ -282,6 +282,36 @@ class Runtime(unittest.TestCase):
             self.assertFalse(compat.needed(engine))
             self.assertIn("ok=true",self.job.run(*rt.request("hi","fake:demo","dry-run","")))
             self.assertFalse(any(rt.ROOT.glob("client-build-*")))
+
+    def test_overlay_puts_each_updated_file_at_its_path(self):
+        self.assertEqual(set(compat.OVERLAYS), {"core/src/session.rs", "core/src/runner.rs",
+                                                "linux/src/input.rs", "linux/src/x11.rs", "linux/src/lib.rs"})
+        clients = Path(compat.__file__).resolve().parent.parent
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            compat.overlay(work)
+            for rel in compat.OVERLAYS:
+                self.assertEqual((work/"clients"/rel).read_bytes(), (clients/rel).read_bytes(), rel)
+            with patch.dict(compat.OVERLAYS, {"linux/src/x11.rs": "0"*64}):
+                with self.assertRaisesRegex(RuntimeError, "checksum"):
+                    compat.overlay(work)
+
+    def test_self_test_must_run_exactly_one_test(self):
+        self.assertTrue(compat.one_passed("test result: ok. 1 passed; 0 failed; 0 ignored"))
+        for other in ("test result: ok. 11 passed; 0 failed", "test result: ok. 0 passed; 0 failed",
+                      "test result: FAILED. 1 passed; 1 failed", ""):
+            self.assertFalse(compat.one_passed(other), other)
+
+    def test_build_self_tests_cover_drive(self):
+        tests = dict((name, pkg) for pkg, name in compat.SELF_TESTS)
+        for name, pkg in [("pointer_input_off_the_target_is_refused", "freefall-linux"),
+                          ("typing_checks_the_target_before_every_character", "freefall-linux"),
+                          ("drive_runs_on_x11_only", "freefall-linux"),
+                          ("an_approval_names_one_exact_step", "freefall-client-core"),
+                          ("drive_needs_one_app_and_the_users_consent", "freefall-client-core"),
+                          ("desktop_review_requires_exact_field_command", "freefall-client-core")]:
+            self.assertEqual(tests.get(name), pkg, name)
+        self.assertEqual(compat.launcher(rt.ROOT).parent.name, "x11-0.3.0-r6")
 
     def test_temp_compiler_verification(self):
         with patch.object(self.job,"command",side_effect=FileNotFoundError), \

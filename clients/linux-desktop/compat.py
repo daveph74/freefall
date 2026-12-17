@@ -30,11 +30,11 @@ def wayland():
 
 
 def launcher(root):
-    return root / "x11-0.3.0-r5" / "AppRun"
+    return root / "x11-0.3.0-r6" / "AppRun"
 
 
 def previous(root):
-    for name in ("x11-0.3.0-r4", "x11-0.3.0-r3", "x11-0.3.0-r2"):
+    for name in ("x11-0.3.0-r5", "x11-0.3.0-r4", "x11-0.3.0-r3", "x11-0.3.0-r2"):
         if (root / name / "AppRun").is_file():
             return root / name / "AppRun"
     return root / "x11-0.3.0" / "AppRun"
@@ -122,20 +122,50 @@ def toolchain(job, work):
 
 # The patched MIT sources come with this package. Archive extraction still
 # checks every upstream file against the pinned Git manifest first.
-OVERLAYS = {'session.rs': '4ca2fb16038144db9fcfc82171cdeb1a3fc97483de51f5f7f3129c5ed28b0424', 'runner.rs': '764367f420b3a5f524e1687f72e93eb779e12e36af4475757720df73ea60e133'}
+OVERLAYS = {
+    'core/src/session.rs': '4ca2fb16038144db9fcfc82171cdeb1a3fc97483de51f5f7f3129c5ed28b0424',
+    'core/src/runner.rs': '1cc30f268a47ba283aa39609ccbf8cbcffd9751539aa89431f60a2b25fb696f9',
+    'linux/src/input.rs': '9c796bfb267ea9a057deab5b42ff266427d8399edbe015e60002f1fe828126ab',
+    'linux/src/x11.rs': '1ef858fc8d02baf23543e564c6fdb38a923e470ffc73618de3c06aaa4a82b4db',
+    'linux/src/lib.rs': 'b47a52d12636957e1ce0a81d8bbf4b113d97537e5e0fabcf4a3a9f0289397e38',
+}
 
 
 def overlay(work):
+    """Each updated file, under clients/, replaces the upstream one."""
     src = Path(__file__).resolve().parent / "capture-src"
     if not src.is_dir():
-        src = src.parent.parent / "core/src"
-    for name, expected in OVERLAYS.items():
-        data = (src / name).read_bytes()
+        src = src.parent.parent  # the checkout's clients/
+    for rel, expected in OVERLAYS.items():
+        data = (src / rel).read_bytes()
         if hashlib.sha256(data).hexdigest() != expected:
             raise RuntimeError("Capture update checksum failed. Reinstall the desktop package.")
-        dest = work / "clients/core/src" / name
+        dest = work / "clients" / rel
         dest.parent.mkdir(parents=True, exist_ok=True)
         dest.write_bytes(data)
+
+
+def one_passed(output):
+    """Cargo ran exactly one test, and it passed."""
+    return re.search(r"test result: ok\. 1 passed; 0 failed", output) is not None
+
+
+# Each must report exactly one passing test before the candidate is used.
+SELF_TESTS = (
+    ("freefall-client-core", "initial_private_frame"),
+    ("freefall-client-core", "private_display_follows"),
+    ("freefall-client-core", "desktop_review_requires_exact_field_command"),
+    ("freefall-client-core", "closing_answer_reads_only_done_lines"),
+    ("freefall-client-core", "desktop_request_names_what_the_app_can_do"),
+    ("freefall-client-core", "an_approval_names_one_exact_step"),
+    ("freefall-client-core", "drive_needs_one_app_and_the_users_consent"),
+    ("freefall-client-core", "drive_request_names_the_limits_without_risk_words"),
+    ("freefall-client-core", "the_desktop_reviews_drive_and_act_in_app_steps"),
+    ("freefall-linux", "pointer_input_off_the_target_is_refused"),
+    ("freefall-linux", "typing_checks_the_target_before_every_character"),
+    ("freefall-linux", "a_refusal_part_way_lets_go_of_what_the_batch_holds"),
+    ("freefall-linux", "drive_runs_on_x11_only"),
+)
 
 
 def build(job, root, engine, test):
@@ -177,15 +207,13 @@ def _build_locked(job, root, engine, test):
                      "--manifest-path",str(work/"clients/Cargo.toml"),"-p","freefall-linux"],
                     cwd=work, timeout=1800, env=env)
         job.check()
-        job.notify("status","Testing app capture and text review…")
-        for pattern in ("initial_private_frame", "private_display_follows", "desktop_review_requires_exact_field_command",
-                        "closing_answer_reads_only_done_lines",
-                        "desktop_request_names_what_the_app_can_do"):
+        job.notify("status","Testing app capture, review and Drive checks…")
+        for package, pattern in SELF_TESTS:
             result = job.command(["cargo","test","--locked","--release","--jobs","3",
                                   "--manifest-path",str(work/"clients/Cargo.toml"),
-                                  "-p","freefall-client-core","--lib",pattern],
+                                  "-p",package,"--lib",pattern],
                                  cwd=work, timeout=900, env=env)
-            if "1 passed" not in result:
+            if not one_passed(result):
                 raise RuntimeError("Client self-test did not run. Previous client retained.")
         stage = work/"candidate"
         binary = stage/"usr/bin/freefall-linux"
