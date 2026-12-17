@@ -2,7 +2,7 @@
 
 ## Second machine (Mint 21.1, X11, glibc 2.35), evening of 17 December
 
-A first install: this machine had no package, settings or voice model. Package **0.1.6** is installed. The **0.1.7** candidate and its launcher **x11-0.3.0-r4/AppRun** are built and tested. Its installation needs the user's password.
+A first install: this machine had no package, settings or voice model. Package **0.1.7** is installed, with engine **0.3.0**, launcher **x11-0.3.0-r4/AppRun** and Whisper base.en. The installed copy passed **Test engine and voice**.
 
 | Fault found | Fix |
 | --- | --- |
