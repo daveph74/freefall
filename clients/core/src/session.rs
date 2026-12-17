@@ -472,11 +472,18 @@ impl<T: Transport> Client<T> {
         use std::process::{Command, Stdio};
 
         let request = self.desktop_request.as_ref()?;
-        let CaptureScope::Private { name, .. } = &self.cfg.scope else { return None };
-        if self.stopped || self.guard.tripped().is_some() || self.binding().is_none()
-            || self.cfg.owner_token.is_none() || self.cfg.mode != Mode::Background
-            || self.review.is_some() || self.reviewed.is_some()
-            || !r.countdown_s.is_finite() || r.countdown_s < 5.0
+        let CaptureScope::Private { name, .. } = &self.cfg.scope else {
+            return None;
+        };
+        if self.stopped
+            || self.guard.tripped().is_some()
+            || self.binding().is_none()
+            || self.cfg.owner_token.is_none()
+            || self.cfg.mode != Mode::Background
+            || self.review.is_some()
+            || self.reviewed.is_some()
+            || !r.countdown_s.is_finite()
+            || r.countdown_s < 5.0
         {
             return None;
         }
@@ -485,16 +492,22 @@ impl<T: Transport> Client<T> {
         let seconds = (r.countdown_s - 2.0).min(45.0) as u64;
         let data = serde_json::to_vec(&json!({
             "app": name, "request": request, "field": field, "text": text, "seconds": seconds
-        })).ok()?;
+        }))
+        .ok()?;
         // One write of at most Linux PIPE_BUF to an empty pipe. No command,
         // token or key in the helper's argv, environment or terminal output.
         if data.len() > 4096 {
             return None;
         }
         let mut helper = Command::new("/usr/bin/python3");
-        helper.args(["-EsB", "/usr/share/freefall-desktop/confirm.py"])
-            .env_clear().env("PATH", "/usr/bin:/bin").env("QT_QPA_PLATFORM", "xcb")
-            .stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null());
+        helper
+            .args(["-EsB", "/usr/share/freefall-desktop/confirm.py"])
+            .env_clear()
+            .env("PATH", "/usr/bin:/bin")
+            .env("QT_QPA_PLATFORM", "xcb")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
         for key in ["DISPLAY", "XAUTHORITY", "HOME", "LANG", "XDG_RUNTIME_DIR"] {
             if let Some(value) = std::env::var_os(key) {
                 helper.env(key, value);
@@ -515,10 +528,10 @@ impl<T: Transport> Client<T> {
     // user reads the preview. Timeout, missing UI and crashes all deny.
     #[cfg(target_os = "linux")]
     fn poll_review(&mut self) -> Result<(), String> {
-        let Some(mut pending) = self.review.take() else { return Ok(()) };
-        let approved = if self.stopped || self.guard.tripped().is_some()
-            || Instant::now() >= pending.deadline
-        {
+        let Some(mut pending) = self.review.take() else {
+            return Ok(());
+        };
+        let approved = if self.stopped || self.guard.tripped().is_some() || Instant::now() >= pending.deadline {
             false
         } else {
             match pending.child.try_wait() {
@@ -534,10 +547,13 @@ impl<T: Transport> Client<T> {
             self.reviewed = Some((pending.cmd_id.clone(), pending.line.clone()));
         }
         self.log.push(format!("confirm {approved}: desktop text review"));
-        self.send(ev::CONFIRM_REPLY, &ConfirmReply {
-            confirm_id: pending.confirm_id.clone(),
-            approved,
-        })
+        self.send(
+            ev::CONFIRM_REPLY,
+            &ConfirmReply {
+                confirm_id: pending.confirm_id.clone(),
+                approved,
+            },
+        )
     }
 
     /// Receive and handle at most one message, and carry on after a `wait`
@@ -586,10 +602,13 @@ impl<T: Transport> Client<T> {
                         return Ok(());
                     }
                     self.log.push("confirm false: unavailable desktop review".into());
-                    return self.send(ev::CONFIRM_REPLY, &ConfirmReply {
-                        confirm_id: r.confirm_id.clone(),
-                        approved: false,
-                    });
+                    return self.send(
+                        ev::CONFIRM_REPLY,
+                        &ConfirmReply {
+                            confirm_id: r.confirm_id.clone(),
+                            approved: false,
+                        },
+                    );
                 }
                 let approved = self.cfg.confirm == ConfirmPolicy::Approve && !self.stopped;
                 self.log.push(format!("confirm {:?}: {}", approved, r.summary));
@@ -982,15 +1001,22 @@ mod tests {
         let line = r#"type #8 "First\nSecond""#;
         let parsed = review_text(&format!("{line} (field)")).unwrap();
         assert_eq!(parsed, (line.to_string(), 8, "First\nSecond".to_string()));
-        for unsupported in ["press #8 (field)", "type #8 \"x\" (button)",
-                            "type #8 \"x\" (field) (held: ctrl)", "type #8 \"x\" press enter (field)"] {
+        for unsupported in [
+            "press #8 (field)",
+            "type #8 \"x\" (button)",
+            "type #8 \"x\" (field) (held: ctrl)",
+            "type #8 \"x\" press enter (field)",
+        ] {
             assert!(review_text(unsupported).is_none());
         }
     }
 
     #[test]
     fn closing_answer_reads_only_done_lines() {
-        assert_eq!(closing_answer(r#"done "Two \"words\"""#).as_deref(), Some("Two \"words\""));
+        assert_eq!(
+            closing_answer(r#"done "Two \"words\"""#).as_deref(),
+            Some("Two \"words\"")
+        );
         assert_eq!(closing_answer("done plain words").as_deref(), Some("plain words"));
         for none in ["done", r#"done """#, r#"say "hi""#, r#"note "x""#, "donext \"x\""] {
             assert_eq!(closing_answer(none), None, "{none}");

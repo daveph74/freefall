@@ -33,6 +33,8 @@ pub struct Args {
     /// Accept the recipients the run names without being asked (real runs
     /// ask in the terminal before the first frame).
     pub yes: bool,
+    /// The person allowed Drive for the `--private` app (Linux X11 desktop).
+    pub drive_consent: bool,
 }
 
 pub fn parse_args(args: &[String]) -> Result<Args, String> {
@@ -44,6 +46,7 @@ pub fn parse_args(args: &[String]) -> Result<Args, String> {
         fake: false,
         seconds: 30,
         yes: false,
+        drive_consent: false,
     };
     let mut it = args.iter();
     while let Some(flag) = it.next() {
@@ -56,20 +59,23 @@ pub fn parse_args(args: &[String]) -> Result<Args, String> {
             "--seconds" => a.seconds = value()?.parse().map_err(|_| "seconds must be a number")?,
             "--fake" => a.fake = true,
             "--yes" => a.yes = true,
+            "--drive-consent" => a.drive_consent = true,
             "--help" | "-h" => return Err(USAGE.into()),
             other => return Err(format!("unknown argument {other}\n{USAGE}")),
         }
     }
-    // TODO(drive): drive stays refused until (1) a consent flow exists and
-    // (2) the drive fixes from the #55 review have run on a real Windows
-    // desktop: held keys left out of the modifier guard and released on Esc
-    // twice, takeover, a cut-short SendInput and exit (plan::Held,
-    // Input::release_all, Client's Drop); takeover firing while a batch runs
-    // (Client::poll_user before every command); drive points and keys
-    // refused outside the target in Private mode (keys::require_on_target).
-    // All are built and tested with fakes; none has run on Windows yet.
+    // Drive posts system input. Only the Linux X11 client keeps every event
+    // to the bound app (x11::XTestInput checks each one), and only when the
+    // person allowed it for that app (--drive-consent, from the desktop
+    // panel's consent screen). Windows stays refused: its drive fixes from
+    // the #55 review have not run on a real Windows desktop yet.
     if a.mode == Mode::Drive {
-        return Err("drive mode needs the app's consent flow, which this headless client does not have".into());
+        if !cfg!(target_os = "linux") {
+            return Err("drive mode is not available in this client yet".into());
+        }
+        if a.private.is_none() || !a.drive_consent {
+            return Err("drive mode acts on one app the person allowed: add --private APP and --drive-consent".into());
+        }
     }
     // Background acts only on a bound app, and only --private binds one: a full
     // screen session would answer every acting line with no_target_app (#1155).
@@ -82,7 +88,7 @@ pub fn parse_args(args: &[String]) -> Result<Args, String> {
     Ok(a)
 }
 
-pub const USAGE: &str = "usage: --fake [--brain URL] [--text TEXT] [--mode dry-run|background|guide] [--private NAME] [--seconds N] [--yes]";
+pub const USAGE: &str = "usage: --fake [--brain URL] [--text TEXT] [--mode dry-run|background|guide] [--private NAME] [--seconds N] [--yes]\n       [--mode drive --private NAME --drive-consent]  Linux X11: mouse and keyboard in that app only";
 
 /// The fake app instance `--private` binds to in fake runs.
 pub const FAKE_TARGET: TargetBinding = TargetBinding {
@@ -215,6 +221,7 @@ pub fn run_with_output(
     cfg.owner_token = hooks.owner_token.clone().or_else(|| owner::from_env(&a.brain));
     let verified = cfg.owner_token.is_some();
     cfg.mode = a.mode;
+    cfg.drive_consent = drive_consent(a, verified);
     if let Some(name) = &a.private {
         // Select once. Capture still checks the bound instance on every frame.
         let display = if cfg.platform.as_deref() == Some("windows") {
@@ -293,14 +300,24 @@ pub fn run_with_output(
     // start() has already verified this launch's owner proof. Only the
     // installed X11 desktop requests an interactive field review.
     #[cfg(target_os = "linux")]
-    if verified && private_linux && !a.fake && a.mode == Mode::Background
+    if verified
+        && private_linux
+        && !a.fake
+        && a.mode == Mode::Background
         && std::env::var("FREEFALL_DESKTOP_REVIEW").as_deref() == Ok("1")
     {
         c.desktop_request = Some(text.clone());
     }
-    let elements_only = private_linux && !a.fake
-        && std::env::var("FREEFALL_DESKTOP_ELEMENTS").as_deref() == Ok("1");
-    c.send_text(&outgoing(text, elements_only))?;
+    let limits = if !private_linux || a.fake {
+        Limits::None
+    } else if a.mode == Mode::Drive {
+        Limits::Drive
+    } else if std::env::var("FREEFALL_DESKTOP_ELEMENTS").as_deref() == Ok("1") {
+        Limits::Elements
+    } else {
+        Limits::None
+    };
+    c.send_text(&outgoing(text, limits))?;
     let start = Instant::now();
     let outcome = wait_for_task(&mut c, Duration::from_secs(a.seconds), || start.elapsed());
     // Exit: let go of anything the agent still holds (the Drop does it too,
@@ -358,29 +375,51 @@ pub fn log_lines(prefix: &str, log: impl IntoIterator<Item = String>) -> Vec<Str
         .collect()
 }
 
+/// What the model is told the app allows, ahead of the request.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Limits {
+    None,
+    /// Background on Linux: listed elements only.
+    Elements,
+    /// Drive on Linux: mouse and keyboard in the bound app only.
+    Drive,
+}
+
 /// The request as the brain gets it. Background mode on Linux acts on listed
 /// elements only, and the brain does not tell the model so. It also answers
 /// short requests ("type David", "scroll down") itself, with keys this mode
-/// always refuses. Saying first what the app can do settles both.
-fn outgoing(text: &str, elements_only: bool) -> String {
-    if !elements_only {
-        return text.to_string();
+/// always refuses. Saying first what the app can do settles both. The Drive
+/// text avoids the safety gate's risk words: the gate weighs the request
+/// when it scores a step whose target it cannot name.
+fn outgoing(text: &str, limits: Limits) -> String {
+    match limits {
+        Limits::None => text.to_string(),
+        Limits::Elements => format!(
+            "In this app you can act only on the listed elements: press #N to press one, and type #N \"text\" to \
+             insert text at the cursor of text field #N. Use the field that shows the document or that the request \
+             names. Every other acting line is refused here: keys, shortcuts, the pointer, scrolling, focus, open, \
+             and type without #N. If the request needs one of those, do not act: say in done what is not possible. \
+             The user's request: {text}"
+        ),
+        Limits::Drive => format!(
+            "You have the mouse and keyboard in this one app, which is already open and in front. Clicks, scrolling, \
+             typing and shortcuts reach only its window; anything outside it is refused, and opening or switching \
+             apps is not available. Click only controls that are listed elements, by their position or as press #N. \
+             Some steps wait for the user's approval before they run. If a step is refused, do not try another way \
+             around it: say in done what stopped you. The user's request: {text}"
+        ),
     }
-    format!(
-        "In this app you can act only on the listed elements: press #N to press one, and type #N \"text\" to \
-         insert text at the cursor of text field #N. Use the field that shows the document or that the request \
-         names. Every other acting line is refused here: keys, shortcuts, the pointer, scrolling, focus, open, \
-         and type without #N. If the request needs one of those, do not act: say in done what is not possible. \
-         The user's request: {text}"
-    )
+}
+
+/// Drive consent goes to the brain only when the person gave it and the
+/// brain proved it is the one this launch started.
+fn drive_consent(a: &Args, verified: bool) -> bool {
+    a.mode == Mode::Drive && a.drive_consent && verified
 }
 
 /// Only Ok(false) is transient. A stopped session, failed ownership
 /// check or capture error is terminal and must never resubmit a command.
-fn wait_for_private_frame(
-    budget: Duration,
-    mut capture: impl FnMut() -> Result<bool, String>,
-) -> Result<bool, String> {
+fn wait_for_private_frame(budget: Duration, mut capture: impl FnMut() -> Result<bool, String>) -> Result<bool, String> {
     let started = Instant::now();
     loop {
         if capture()? {
@@ -446,15 +485,68 @@ fn wait_for_task<T: Transport>(
 mod tests {
     use super::*;
 
+    fn strs(v: &[&str]) -> Vec<String> {
+        v.iter().map(|x| x.to_string()).collect()
+    }
+
+    #[test]
+    fn drive_needs_one_app_and_the_users_consent() {
+        let drive = |extra: &[&str]| {
+            let mut args = strs(&["--mode", "drive", "--text", "hi"]);
+            args.extend(strs(extra));
+            parse_args(&args)
+        };
+        assert!(drive(&[]).is_err());
+        assert!(drive(&["--private", "xed"]).is_err());
+        assert!(drive(&["--drive-consent"]).is_err());
+        let both = drive(&["--private", "xed", "--drive-consent"]);
+        if cfg!(target_os = "linux") {
+            let a = both.unwrap();
+            assert_eq!((a.mode, a.drive_consent), (Mode::Drive, true));
+        } else {
+            assert!(both.is_err());
+        }
+        // The flag means nothing in the other modes.
+        assert!(!parse_args(&strs(&["--text", "hi"])).unwrap().drive_consent);
+    }
+
+    #[test]
+    fn drive_consent_goes_only_to_the_brain_this_launch_started() {
+        let a = parse_args(&strs(&["--mode", "drive", "--private", "xed", "--drive-consent"]));
+        if let Ok(a) = a {
+            assert!(drive_consent(&a, true));
+            assert!(!drive_consent(&a, false));
+            assert!(!drive_consent(
+                &Args {
+                    drive_consent: false,
+                    ..a.clone()
+                },
+                true
+            ));
+        }
+    }
+
+    #[test]
+    fn drive_request_names_the_limits_without_risk_words() {
+        let sent = outgoing("Type an email to Fred", Limits::Drive);
+        assert!(sent.ends_with("The user's request: Type an email to Fred"), "{sent}");
+        let lower = sent.to_lowercase();
+        for word in [
+            "send", "delete", "pay", "submit", "buy", "purchase", "remove", "password",
+        ] {
+            assert!(!lower.contains(word), "{word} in {sent}");
+        }
+        assert_eq!(outgoing("type David", Limits::None), "type David");
+    }
+
     #[test]
     fn desktop_request_names_what_the_app_can_do() {
-        let sent = outgoing("type David", true);
+        let sent = outgoing("type David", Limits::Elements);
         assert!(sent.ends_with("The user's request: type David"), "{sent}");
         assert!(sent.contains("type #N"));
         // The brain runs a request that starts with a command verb itself,
         // as keys this mode refuses. This one has to reach the model.
         assert!(sent.starts_with("In this app"));
-        assert_eq!(outgoing("type David", false), "type David");
     }
 
     #[test]
