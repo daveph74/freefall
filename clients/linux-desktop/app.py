@@ -459,13 +459,17 @@ class Desktop(Floating):
             if not ask(self, "Allow app control?" if mode=="background" else "Share for a dry run?", info, "Continue"):
                 return
             self.shrink()
-        self.start("task", lambda j: j.run(args,env), text)
+        self.start("task", lambda j: j.run(args,env), text, mode,
+                   "" if "--fake" in args else target, "--fake" in args)
 
-    def start(self, kind, fn, request=None):
+    def start(self, kind, fn, request=None, mode="dry-run", target="", demo=False):
         if self.job:
             return
         j = self.job = rt.Job(lambda k,v: self.event_received.emit(j,k,v))
         j.request = request
+        j.mode = mode
+        j.target = target
+        j.demo = demo
         self.lock(True)
         self.status({"install":"Setting up","voice":"Transcribing","task":"Starting Freefall","check":"Testing setup","repair":"Repairing client","mic-test":"Testing microphone"}[kind],
                     "Please wait. You can stop at any time.", "working")
@@ -501,7 +505,7 @@ class Desktop(Floating):
             self.expand()
             first = value.partition("\n")[0]
             self.status("Couldn’t finish", first if 0 < len(first) < 88 else "See Activity for details.")
-            self.append(f"Request · {j.request}\nStopped · {value}" if j.request else value)
+            self.append(self.entry_for(j, "Stopped", value) if j.request else value)
         elif kind=="mic-test":
             self.expand()
             self.status("Microphone test", "See Activity for your local transcript.")
@@ -520,7 +524,11 @@ class Desktop(Floating):
                 self.entry.setFocus()
         elif kind=="task":
             self.expand()
-            self.append(f"Request · {j.request}\nResult · {value}")
+            if all(" ok=true" in line for line in value.splitlines()):
+                # Acknowledgements alone say nothing about the visible effect.
+                value = ("Preview only. Nothing was clicked or typed." if j.mode == "dry-run"
+                         else f"The engine reported success. Check {j.target} to confirm.")
+            self.append(self.entry_for(j, "Result", value))
             self.entry.clear()
             self.status("Task finished","See Activity for the response.")
             if self.read.isChecked() and rt.shutil.which("espeak-ng"):
@@ -538,6 +546,11 @@ class Desktop(Floating):
             self.apply_shortcut()
             self.reset()
             self.append("Setup complete. Select Update X11 client." if compat.needed(rt.ENGINE) else value)
+
+    def entry_for(self, j, outcome, value):
+        mode = "Offline demo" if j.demo else "Dry run" if j.mode == "dry-run" else "Act in app"
+        view = "Simulated screen" if j.demo else j.target or "Entire screen"
+        return f"{mode} · {view}\nRequest · {j.request}\n{outcome} · {value}"
 
     def append(self,text):
         self.log.insert(0,text)

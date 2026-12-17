@@ -405,12 +405,28 @@ class Panel(unittest.TestCase):
         w = self.w
         def fail(job):
             raise RuntimeError("Text insertion was not approved.")
-        w.start("task",fail,"Explain AI")
+        w.start("task",fail,"Explain AI","background","xed")
         self.wait(lambda: w.job is None)
-        self.assertEqual(w.log[0],"Request · Explain AI\nStopped · Text insertion was not approved.")
+        self.assertEqual(w.log[0],"Act in app · xed\nRequest · Explain AI\nStopped · Text insertion was not approved.")
         w.start("check",fail)
         self.wait(lambda: w.job is None)
         self.assertNotIn("Explain AI",w.log[0])
+
+    def test_activity_says_whether_anything_was_done(self):
+        # Seen live: a dry run ended in "ok=true" and read like real typing.
+        w = self.w
+        acks = "c_000000000001 ok=true\nc_000000000002 ok=true"
+        for kind, mode, target, value, expected in (
+                ("task", "dry-run", "xed", acks,
+                 "Dry run · xed\nRequest · Type Alpha\nResult · Preview only. Nothing was clicked or typed."),
+                ("task", "dry-run", "", "A blank editor.",
+                 "Dry run · Entire screen\nRequest · Type Alpha\nResult · A blank editor."),
+                ("task", "background", "xed", acks,
+                 "Act in app · xed\nRequest · Type Alpha\nResult · The engine reported success. Check xed to confirm.")):
+            with self.subTest(mode=mode, value=value):
+                w.start(kind, lambda j: value, "Type Alpha", mode, target)
+                self.wait(lambda: w.job is None)
+                self.assertEqual(w.log[0], expected)
 
     def test_compact_and_preferences(self):
         w=self.w
