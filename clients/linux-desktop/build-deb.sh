@@ -12,12 +12,12 @@ mkdir -p "$stage/DEBIAN" "$prefix/bin" "$share/applications" "$share/icons/hicol
 chmod 755 "$stage"
 cat > "$stage/DEBIAN/control" <<'CONTROL'
 Package: freefall-desktop
-Version: 0.1.0
+Version: 0.1.1
 Section: utils
 Priority: optional
 Architecture: amd64
 Maintainer: Freefall Desktop contributors <160468254+daveph74@users.noreply.github.com>
-Depends: python3 (>= 3.10), python3-pyqt5, python3-venv, python3-xlib, pulseaudio-utils, espeak-ng, curl, ca-certificates, libpipewire-0.3-0t64 | libpipewire-0.3-0, at-spi2-core, libxtst6, libxcomposite1, libxfixes3, libxrandr2, libxi6
+Depends: gcc, libc6-dev, python3 (>= 3.10), python3-pyqt5, python3-venv, python3-xlib, pulseaudio-utils, espeak-ng, curl, ca-certificates, libpipewire-0.3-0t64 | libpipewire-0.3-0, at-spi2-core, libxtst6, libxcomposite1, libxfixes3, libxrandr2, libxi6
 Recommends: qtwayland5, xdg-desktop-portal
 Homepage: https://github.com/daveph74/freefall
 Description: Freefall voice and screen assistant for Linux
@@ -30,7 +30,7 @@ cat > "$prefix/bin/freefall-desktop" <<'LAUNCH'
 exec /usr/bin/python3 -EsB /usr/share/freefall-desktop/app.py "$@"
 LAUNCH
 chmod 755 "$prefix/bin/freefall-desktop"
-install -m644 app.py runtime.py voice.py panel.py shortcut.py "$app/"
+install -m644 app.py compat.py client-sources.json runtime.py voice.py panel.py shortcut.py "$app/"
 install -m644 freefall-desktop.desktop "$share/applications/"
 install -m644 README.md "$docs/"
 cat > "$docs/copyright" <<'NOTICE'
@@ -47,4 +47,4 @@ from panel import logo
 app = QApplication([])
 assert logo(128).save(sys.argv[1])
 ICON
-dpkg-deb --root-owner-group -Zxz --build "$stage" "${1:-freefall-desktop_0.1.0_amd64.deb}"
+dpkg-deb --root-owner-group -Zxz --build "$stage" "${1:-freefall-desktop_0.1.1_amd64.deb}"

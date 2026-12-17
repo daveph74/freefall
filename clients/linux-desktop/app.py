@@ -11,6 +11,8 @@ from PyQt5.QtWidgets import (QSizePolicy, QApplication, QCheckBox, QComboBox, QL
     QMessageBox, QPlainTextEdit, QStackedWidget, QSystemTrayIcon, QWidget)
 
 import runtime as rt
+import compat
+import subprocess
 from panel import Floating, Pulse, STYLE, button, label, logo, column, row
 from shortcut import Shortcut
 
@@ -88,6 +90,8 @@ class Desktop(Floating):
         self.detail.setFixedHeight(42)
         self.home.addWidget(self.title)
         self.home.addWidget(self.detail)
+        self.fix = button("Repair X11 client", self.repair, "run")
+        self.home.addWidget(self.fix)
         self.mic = self.talk_button("Hold to talk")
         self.stopper = button("Stop", self.stop, "stop")
         self.home.addLayout(row(self.mic, self.stopper))
@@ -136,6 +140,14 @@ class Desktop(Floating):
         self.hint.setWordWrap(True)
         s.addWidget(self.hint)
         s.addWidget(label("VOICE & SHORTCUTS", "caption"))
+        self.input_device = QComboBox()
+        self.input_device.setAccessibleName("Microphone")
+        self.input_device.setToolTip("Microphone for push-to-talk")
+        self.input_device.setMinimumWidth(100)
+        self.input_device.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        self.input_device.setMinimumContentsLength(10)
+        s.addWidget(self.input_device)
+        self.sources()
         self.global_key = QCheckBox("Hold Ctrl + Space from any app (X11)")
         self.auto = QCheckBox("Start dry run on release")
         self.read = QCheckBox("Speak responses with eSpeak NG")
@@ -152,7 +164,25 @@ class Desktop(Floating):
         self.install_btn = button("Set up local voice", lambda: self.setup(True))
         s.addWidget(self.install_btn)
         self.check = button("Test engine and voice", self.diagnose)
-        s.addWidget(self.check)
+        self.mic_test = button("Test mic", self.test_input)
+        s.addLayout(row(self.check, self.mic_test))
+
+    def sources(self):
+        pick = self.prefs.value("microphone", "")
+        self.input_device.clear()
+        self.input_device.addItem("Microphone · System default", "")
+        try:
+            listing = subprocess.run(["pactl", "list", "short", "sources"], timeout=1,
+                                     capture_output=True, text=True, check=True).stdout
+            for line in listing.splitlines():
+                fields = line.split()
+                if len(fields) >= 2 and not fields[1].endswith(".monitor"):
+                    self.input_device.addItem(fields[1], fields[1])
+        except (OSError, subprocess.SubprocessError):
+            pass
+        if pick and self.input_device.findData(pick) < 0:
+            self.input_device.addItem("Unavailable · " + pick, pick)
+        self.input_device.setCurrentIndex(max(0, self.input_device.findData(pick)))
 
     def build_mini(self):
         self.small_status = label("Ready")
@@ -192,6 +222,7 @@ class Desktop(Floating):
 
     def save(self):
         vendor = self.spec().split(":")[0]
+        self.prefs.setValue("microphone", self.input_device.currentData())
         self.prefs.setValue("provider", self.provider.currentText())
         self.prefs.setValue("model-"+vendor, self.model.text().strip())
         for name,check in [("shortcut",self.global_key),("auto",self.auto),("read",self.read)]:
@@ -225,9 +256,11 @@ class Desktop(Floating):
             w.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Ignored)
         self.setFixedSize(348 if self.compact else 448, 88 if self.compact else 636)
         if index == 1:
+            self.sources()
             self.setup_info.setText("Speech runs locally with Whisper base.en. Recordings stay in memory. "
                                     "Only the final command goes to Freefall.")
             self.check.setEnabled(rt.ENGINE.is_file())
+            self.mic_test.setEnabled(rt.voice_ready())
             self.install_btn.setEnabled(not rt.voice_ready() or not rt.ENGINE.exists())
             self.install_btn.setText("Local voice ready" if rt.voice_ready() else "Set up local voice")
         screen = QApplication.screenAt(self.pos()) or QApplication.primaryScreen()
@@ -264,7 +297,10 @@ class Desktop(Floating):
         self.pulse.update()
 
     def reset(self):
-        if not rt.ENGINE.is_file():
+        self.fix.setVisible(compat.needed(rt.ENGINE))
+        if compat.needed(rt.ENGINE):
+            self.status("Client update needed", "Build an X11 client for your installed version of Linux.")
+        elif not rt.ENGINE.is_file():
             self.status("Set up Freefall", "Install local voice and the engine, or use Run for text only.")
         elif not rt.voice_ready():
             self.status("Ready to type", "Add local voice to use the microphone.")
@@ -278,7 +314,7 @@ class Desktop(Floating):
                                       if self.spec()=="fake:demo" else "No tasks yet. Dry run previews actions without clicking.")
 
     def lock(self, busy):
-        for w in [self.options, self.entry, self.go, self.mode, self.target]:
+        for w in [self.fix, self.options, self.entry, self.go, self.mode, self.target]:
             w.setEnabled(not busy)
         for w in [self.mic,self.small_mic]:
             w.setEnabled(not busy or self.recorder is not None)
@@ -290,8 +326,21 @@ class Desktop(Floating):
             self.mode.setEnabled(False)
             self.target.setEnabled(False)
 
+    def repair(self):
+        if self.job or self.recorder:
+            return
+        if ask(self, "Build a compatible X11 client?",
+               "Download verified Freefall 0.3.0 source from GitHub and locked dependencies from crates.io. "
+               "If needed, download a temporary compiler from rust-lang.org. Allow several minutes and 2.5 GB of temporary space. "
+               "The new client must pass an offline demo. System glibc and the original engine stay unchanged.",
+               "Build and test"):
+            self.start("repair", lambda j: j.repair())
+
     def diagnose(self):
         self.save()
+        if compat.needed(rt.ENGINE):
+            self.repair()
+            return
         self.start("check", lambda job: job.diagnose())
 
     def setup(self, voice):
@@ -311,24 +360,34 @@ class Desktop(Floating):
         if rt.voice_ready() and rt.ENGINE.exists():
             self.record()
 
-    def record(self):
+    def test_input(self):
+        if not ask(self, "Test this microphone?", "Speak for up to five seconds. The transcript will appear in Activity. It stays on this computer and will not run as a command.", "Start test"):
+            return
+        self.save()
+        self.record(test=True)
+
+    def record(self, test=False):
         if self.job or self.recorder or self.pages.currentIndex()==1 or QApplication.activeModalWidget():
             return
-        if not rt.voice_ready() or not rt.ENGINE.exists():
+        if not rt.voice_ready() or (not test and not rt.ENGINE.exists()):
             QTimer.singleShot(0, lambda: self.setup(True))
             return
         self.speaker.kill()
         if self.isMinimized():
             self.showNormal()
+        self.testing_input = test
         self.pcm = bytearray()
         p = self.recorder = QProcess(self)
         p.readyReadStandardOutput.connect(lambda: self.audio(p))
         p.errorOccurred.connect(lambda _: self.mic_error(p))
         p.finished.connect(lambda *_: self.mic_error(p))
-        p.start("parec", ["--raw","--rate=16000","--channels=1","--format=s16le","--latency-msec=50"])
+        params = ["--raw","--rate=16000","--channels=1","--format=s16le","--latency-msec=50"]
+        if self.input_device.currentData():
+            params.append("--device=" + self.input_device.currentData())
+        p.start("parec", params)
         self.lock(True)
         self.status("Opening mic…","Waiting for the default input device.")
-        self.timer.start(30000)
+        self.timer.start(5000 if test else 30000)
 
     def audio(self, p):
         if p is not self.recorder:
@@ -336,7 +395,11 @@ class Desktop(Floating):
         data = bytes(p.readAllStandardOutput())
         self.pcm.extend(data)
         if self.pulse.state != "listening":
-            self.status("Listening", "Release to transcribe locally. Maximum 30 seconds.", "listening")
+            if self.testing_input:
+                self.status("Listening", "Five-second microphone test. Say a short sentence.", "listening")
+                self.mic.setText("Microphone test")
+            else:
+                self.status("Listening", "Release to transcribe locally. Maximum 30 seconds.", "listening")
         values = array.array("h", data[:len(data)//2*2])
         self.pulse.level = min(1., math.sqrt(sum(i*i for i in values)/max(1,len(values)))/3000)
         if len(self.pcm) >= 960000:
@@ -364,13 +427,17 @@ class Desktop(Floating):
             pcm = self.detach()
             if len(pcm) % 2:
                 pcm.pop()
-            self.start("voice", lambda j: j.transcribe(bytes(pcm)))
+            self.start("mic-test" if self.testing_input else "voice", lambda j: j.transcribe(bytes(pcm)))
 
     def submit(self):
         if self.job or self.recorder:
             return
         if not rt.ENGINE.exists():
             self.setup(False)
+            return
+        if compat.needed(rt.ENGINE):
+            self.expand()
+            self.repair()
             return
         text = self.entry.text().strip()
         target = self.target.text().strip()
@@ -398,7 +465,7 @@ class Desktop(Floating):
             return
         j = self.job = rt.Job(lambda k,v: self.event_received.emit(j,k,v))
         self.lock(True)
-        self.status({"install":"Setting up","voice":"Transcribing","task":"Starting Freefall","check":"Testing setup"}[kind],
+        self.status({"install":"Setting up","voice":"Transcribing","task":"Starting Freefall","check":"Testing setup","repair":"Repairing client","mic-test":"Testing microphone"}[kind],
                     "Please wait. You can stop at any time.", "working")
         def work():
             try:
@@ -430,8 +497,13 @@ class Desktop(Floating):
             return
         if kind=="error":
             self.expand()
-            self.status("Couldn’t finish", "See Activity for details.")
+            first = value.partition("\n")[0]
+            self.status("Couldn’t finish", first if 0 < len(first) < 88 else "See Activity for details.")
             self.append(value)
+        elif kind=="mic-test":
+            self.expand()
+            self.status("Microphone test", "See Activity for your local transcript.")
+            self.append("Microphone test · " + value)
         elif kind=="voice":
             if len(value) > self.entry.maxLength():
                 self.expand()
@@ -453,13 +525,17 @@ class Desktop(Floating):
                 self.speaker.start("espeak-ng", ["--stdin"])
                 self.speaker.write(value[:800].encode())
                 self.speaker.closeWriteChannel()
+        elif kind=="repair":
+            self.expand()
+            self.status("X11 client ready","The offline demo passed. Try a typed dry run.")
+            self.append(value)
         elif kind=="check":
             self.status("Test complete", "See Activity for results. No microphone or screen was used.")
             self.append(value)
         elif kind=="install":
             self.apply_shortcut()
             self.reset()
-            self.append(value)
+            self.append("Setup complete. Select Repair X11 client." if compat.needed(rt.ENGINE) else value)
 
     def append(self,text):
         self.log.insert(0,text)

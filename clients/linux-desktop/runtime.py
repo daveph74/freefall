@@ -2,6 +2,8 @@
 """Freefall Desktop: local speech and the unmodified Linux release."""
 from contextlib import ExitStack
 import hashlib
+import array
+import compat
 import os
 from pathlib import Path
 import pty
@@ -96,7 +98,7 @@ class Job:
         if self.cancel.is_set():
             raise InterruptedError("Stopped")
 
-    def command(self, args, timeout=600, cwd=None, data=None):
+    def command(self, args, timeout=600, cwd=None, data=None, env=None):
         self.check()
         with ExitStack() as stack:
             # The recognizer loads its model before reading. Avoid a blocked
@@ -106,7 +108,7 @@ class Job:
                 source = stack.enter_context(os.fdopen(os.memfd_create("voice"), "w+b"))
                 source.write(data)
                 source.seek(0)
-            p = stack.enter_context(sp.Popen(args, cwd=cwd, stdin=source,
+            p = stack.enter_context(sp.Popen(args, cwd=cwd, stdin=source, env=env,
                                     stdout=sp.PIPE, stderr=sp.PIPE, start_new_session=True))
             try:
                 end = time.monotonic() + timeout
@@ -159,6 +161,13 @@ class Job:
             (ROOT/"voice-ready").touch()
         return "Ready. Hold to talk or type a command." if voice_ready() else "Ready for typed requests."
 
+    def repair(self):
+        def trial(path):
+            args, env = request("hi", "fake:demo", "dry-run", "")
+            result = self.run(args, env, candidate=path)
+            return "X11 client passed the offline demo. Try a typed dry run.\n" + result
+        return compat.build(self, ROOT, ENGINE, trial)
+
     def diagnose(self):
         self.notify("status", "Checking the demo on a simulated screen…")
         args, env = request("hi", "fake:demo", "dry-run", "")
@@ -174,14 +183,25 @@ class Job:
     def transcribe(self, pcm):
         if len(pcm) < 8000:
             raise ValueError("Hold the microphone while speaking.")
+        peak = max(map(abs, array.array("h", pcm)))
+        if peak < 32:
+            raise ValueError("Microphone signal is silent. Check mute and choose a microphone in Settings.")
         out = self.command([str(VOICE), str(WORKER), "listen"], 90, data=pcm)
         if not out:
-            raise ValueError("No speech detected. Check the input device and try again.")
+            raise ValueError("Audio received but no words recognised. Check the microphone in Settings and try a longer phrase.")
         return out
 
-    def run(self, args, env):
+    def run(self, args, env, candidate=None):
         self.check()
         if args[0] == str(ENGINE):
+            if candidate is not None:
+                if "--fake" not in args or env.get("FREEFALL_PROVIDER") != "fake:demo":
+                    raise RuntimeError("A test client may only run the offline demo.")
+                args = [str(candidate)] + args[1:]
+            elif compat.launcher(ROOT).is_file() and not compat.wayland() and compat.older_glibc():
+                args = [str(compat.launcher(ROOT))] + args[1:]
+            elif compat.needed(ENGINE):
+                raise RuntimeError("Freefall requires a compatible client. Select Repair X11 client on the main panel.")
             # AppRun would otherwise reuse an unrelated server on the default port.
             with socket.socket() as probe:
                 probe.settimeout(.4)
@@ -241,6 +261,11 @@ class Job:
                     transcript = transcript.replace(env[name], "[redacted]")
             if "brain not verified:" in transcript:
                 raise RuntimeError("Could not verify this engine. Close any other Freefall instance.")
+            if candidate is not None and not (code == 0 and "brain verified:" in transcript
+                                               and " ok=true" in transcript):
+                if code:
+                    summary(code, transcript)
+                raise RuntimeError("Could not verify the offline demo. Original engine retained.\n" + transcript[-500:])
             return summary(code, transcript)
         finally:
             stop_group(p)
@@ -253,10 +278,13 @@ def voice_ready():
 
 def summary(code, data):
     lines = [line.strip() for line in data.splitlines() if line.strip()]
+    if "GLIBC_" in data and "not found" in data:
+        raise RuntimeError("This Linux client requires newer glibc. Use Repair X11 client in an X11 session.")
     errors = [s for s in lines if re.search(
         r"ok=false|stopped:|brain error|first capture sent no frame|confirm false|^error:", s)]
     if code or errors:
-        raise RuntimeError("\n".join((errors or lines)[-4:])[-900:] or f"Engine exited with status {code}.")
+        useful = errors or [line for line in lines if not line.startswith(("brain python:", "brain listening", "note:"))]
+        raise RuntimeError("\n".join((useful or lines)[-4:])[-900:] or f"Engine exited with status {code}.")
     speech = [s[5:] for s in lines if s.startswith("say: ")]
     results = [s for s in lines if " ok=true" in s]
     if speech:

@@ -1,0 +1,374 @@
+{
+ "clients/Cargo.lock": [
+  "a9c1c38bed93abc69a6bee2aa82abbb40f763796",
+  40836
+ ],
+ "clients/Cargo.toml": [
+  "04c03f40d7884ed07e9ecee09d9d0beecae2ffa4",
+  2035
+ ],
+ "clients/brain/gate/Cargo.toml": [
+  "dbe7f1de7923ef630876bcae9005ca6e67a19550",
+  499
+ ],
+ "clients/brain/gate/src/deny.rs": [
+  "aa07ac6ce2624027645c3cbc8299c0fda5b349ab",
+  71568
+ ],
+ "clients/brain/gate/src/keys.rs": [
+  "dfd750ba783e3bbc5f6fde9edccb9a8c66416de5",
+  1920
+ ],
+ "clients/brain/gate/src/lib.rs": [
+  "a120a48e2435655af521ea8779044df61c93bc30",
+  902
+ ],
+ "clients/brain/gate/src/pypatterns.rs": [
+  "058006efd7b2f06582a023b9e713fc60ac2d0c9a",
+  10274
+ ],
+ "clients/brain/gate/src/rules.rs": [
+  "8c7df628eb77245cc93538bdb2d2b3b63deff6d7",
+  30980
+ ],
+ "clients/brain/gate/tests/backtracking.rs": [
+  "9ba075a5d046a93dc0be94e89a157abc00b770eb",
+  5938
+ ],
+ "clients/brain/gate/tests/parity.rs": [
+  "b497fa80667d370f6f537c720a73d75b835c5808",
+  43286
+ ],
+ "clients/brain/lines/Cargo.toml": [
+  "72246147ef7dd0c313167a16d444ff98056e2b98",
+  567
+ ],
+ "clients/brain/lines/src/commands.rs": [
+  "462bb3618955a6aaf0bc9cb743b528384b45546b",
+  30980
+ ],
+ "clients/brain/lines/src/draw.rs": [
+  "f69fea774fcfd276ab82c439a902713e8d5c6f90",
+  29473
+ ],
+ "clients/brain/lines/src/elements.rs": [
+  "4f70b3c593067dffcd67547a362858377777be05",
+  14356
+ ],
+ "clients/brain/lines/src/events.rs": [
+  "41ba6b30965633db73489f5a45c73dbbe761b649",
+  13104
+ ],
+ "clients/brain/lines/src/keys.rs": [
+  "d4bb769f51ea6c81595e680c4f0ae1b81210d716",
+  6161
+ ],
+ "clients/brain/lines/src/lib.rs": [
+  "ada778f9ba33d822953d402c2abeb4cacaa20210",
+  695
+ ],
+ "clients/brain/lines/src/links.rs": [
+  "2bafd1126ab9aea09ed18fa04fddaade2a0803ed",
+  12145
+ ],
+ "clients/brain/lines/src/mapping.rs": [
+  "9629beddc4c9aeb91b92dc0d72b93ed48b98a55a",
+  3740
+ ],
+ "clients/brain/lines/tests/act_parity.rs": [
+  "a0617a99e4a28e4b9580e55bc1cf7de3e69043af",
+  13361
+ ],
+ "clients/brain/lines/tests/parity.rs": [
+  "14c164997c316148995a59683ef86f6c2f62038b",
+  10420
+ ],
+ "clients/brain/pycompat/Cargo.toml": [
+  "f9e95708795e93c052a6ae24fecf071811a3b8d2",
+  355
+ ],
+ "clients/brain/pycompat/src/lib.rs": [
+  "d45e110427d984c7043be08260ba686408c4ed4d",
+  627
+ ],
+ "clients/brain/pycompat/src/pattern.rs": [
+  "0aa54d1984313774d4dd964b2aea154f8b50e534",
+  9895
+ ],
+ "clients/brain/pycompat/src/pyclass.rs": [
+  "b0881ab65d277d4cc32cf27979061df6e2844a4f",
+  40243
+ ],
+ "clients/brain/pycompat/src/re.rs": [
+  "7745f6c4f7d3f50587786caf8435344c65548a31",
+  4577
+ ],
+ "clients/brain/pycompat/src/text.rs": [
+  "cc2e6c3665989e8a6f8b92670b61745690b35393",
+  7060
+ ],
+ "clients/core/Cargo.toml": [
+  "0104318ba2f0476c2d41cd60d092c2558af6fa2a",
+  449
+ ],
+ "clients/core/fixtures/dialog_elements.json": [
+  "b206ee665be7029c2233f09031f5e322e1c1fb74",
+  684
+ ],
+ "clients/core/fixtures/frame.jpg": [
+  "1ca464b3b9c740693e94785ef72ea84c68fec2f7",
+  19952
+ ],
+ "clients/core/src/backend.rs": [
+  "cd0b555eeb416f5a04eb94230035b1c1237447e6",
+  3883
+ ],
+ "clients/core/src/consent.rs": [
+  "9b56a23a8c9373340246cdc395b9247d608c86b1",
+  13293
+ ],
+ "clients/core/src/disclosure.rs": [
+  "804aecac947cc30a7fa0ac12febaa6dd518bb565",
+  12597
+ ],
+ "clients/core/src/fakes.rs": [
+  "145026c9d4491dde611a70c0ee823686bf4ed850",
+  7561
+ ],
+ "clients/core/src/lib.rs": [
+  "c97817ed2635874f34c1a7a7f2ec8e48bc05a0e8",
+  697
+ ],
+ "clients/core/src/lines.rs": [
+  "ab0768158b110733cf35d6d3fb5509cb40f8f5e3",
+  16489
+ ],
+ "clients/core/src/media.rs": [
+  "4e7f8e68c72b355b34d6857ffdbe86b91fa47d04",
+  2138
+ ],
+ "clients/core/src/owner.rs": [
+  "cfbed4dcecd7fb2d38d3f9afa4805ded53d81f11",
+  14536
+ ],
+ "clients/core/src/plan.rs": [
+  "e1899876cdeda442222c707696cefea489d60d1c",
+  13781
+ ],
+ "clients/core/src/privacy.rs": [
+  "8ad8554c26130758037ced24cca92bf11514f073",
+  20390
+ ],
+ "clients/core/src/runner.rs": [
+  "5eabc9ef2f4f4dd4a848e681328641be5a910ef3",
+  33102
+ ],
+ "clients/core/src/safety.rs": [
+  "b674444e6a7a0332871571078a7457092c492228",
+  7066
+ ],
+ "clients/core/src/session.rs": [
+  "ac2216bd09b15f5b2ab5e3d755817e6be6788473",
+  32553
+ ],
+ "clients/core/src/transport.rs": [
+  "110b49387d75a67c19d60551fd9566ce7c35ea26",
+  22285
+ ],
+ "clients/core/tests/brain_e2e.rs": [
+  "ef277038e9f81651e35dfd2b3ab07e25b8543239",
+  14568
+ ],
+ "clients/core/tests/session_fake.rs": [
+  "947d378081192449eb35f1937eb6a18f9551d0a8",
+  41548
+ ],
+ "clients/core/tests/spec.rs": [
+  "0973b56d3a28f10e08c07f0584c8fc7c153c032a",
+  9087
+ ],
+ "clients/linux/Cargo.toml": [
+  "986965093a38b822f413f7cf8cb1b7da087711b8",
+  1304
+ ],
+ "clients/linux/packaging/AppRun": [
+  "182e016ca6973ffe17923f679693e1026fba3667",
+  4830
+ ],
+ "clients/linux/src/atspi.rs": [
+  "4b52ba47eae7fb3a58ed40cedabb445133f6ecd6",
+  30621
+ ],
+ "clients/linux/src/atspi_dbus.rs": [
+  "ea7c7e579f6b924cac1936a071180f143059a7af",
+  8114
+ ],
+ "clients/linux/src/ax.rs": [
+  "f5de36434a3375bf001ac8e46f456db7d63ebdce",
+  4299
+ ],
+ "clients/linux/src/display.rs": [
+  "d59e132fd7d52f58d65b61dc0c79f90382e23882",
+  2860
+ ],
+ "clients/linux/src/input.rs": [
+  "c3a9afbb18c44b37045863f2d21a8abcd41e617f",
+  6441
+ ],
+ "clients/linux/src/keysyms.rs": [
+  "b979251237012b33647ac9bb02e69ca8529595ac",
+  5126
+ ],
+ "clients/linux/src/lib.rs": [
+  "90ce5130b7013b795e0964086bd0f0ea4098658c",
+  19783
+ ],
+ "clients/linux/src/main.rs": [
+  "0f2086714f6d8b93ac28617cc418f6e77f3f99f1",
+  62
+ ],
+ "clients/linux/src/monitor.rs": [
+  "b40338e82787cbcc3cb5ab440eb658d6182c9fa4",
+  10860
+ ],
+ "clients/linux/src/pixels.rs": [
+  "bc2b6555615ba4fc41f4f61e7edcbc92604f8280",
+  11321
+ ],
+ "clients/linux/src/portal.rs": [
+  "525cc33e29432f69c09a1d583770d40bbe667475",
+  16575
+ ],
+ "clients/linux/src/portal_dbus.rs": [
+  "b2705a47d0ad0b3be8dc6028ff8bb44c5afcf9e3",
+  21429
+ ],
+ "clients/linux/src/proc.rs": [
+  "f73bbe1c3978e05392a3ee91990b78f9a78d33f7",
+  2566
+ ],
+ "clients/linux/src/pw.rs": [
+  "487db7def8507fb9537c08d2b60d6e7277356c3e",
+  22204
+ ],
+ "clients/linux/src/target.rs": [
+  "2581fecd481707a12483bce6e596bd4a00afb4bf",
+  7308
+ ],
+ "clients/linux/src/windows.rs": [
+  "f3570f661c78b3b1fffe7eb33bf80f344ea756d1",
+  14453
+ ],
+ "clients/linux/src/x11.rs": [
+  "31338e8b996f7c541f950ef3a3fc2e8b4813dcd1",
+  29558
+ ],
+ "clients/linux/tests/bare_launch.rs": [
+  "bfb1479aca98afee7fc1d91d749c61e967648123",
+  991
+ ],
+ "clients/linux/tests/xvfb_e2e.rs": [
+  "63ec25a03e1efe115f6c3c1e7f7dbf77cabcd987",
+  9952
+ ],
+ "clients/protocol/Cargo.toml": [
+  "83545207551c9489fae70d920b50da4c9f27bc11",
+  375
+ ],
+ "clients/protocol/src/brain.rs": [
+  "b8ee9f146cb4fecd204fbe5e6d970010b14d34c0",
+  21822
+ ],
+ "clients/protocol/src/lib.rs": [
+  "6a1fe2622e31bf8256806260b32b03bddb9b20d8",
+  18361
+ ],
+ "clients/protocol/tests/spec.rs": [
+  "faae8d761f87242a183e86cd828676ef1a3194e9",
+  9342
+ ],
+ "clients/windows/Cargo.toml": [
+  "b5a75c67d6d0b0b171abc05258e8d023bff5ed5c",
+  1729
+ ],
+ "clients/windows/src/background.rs": [
+  "d5b02dc481412146a05bf37fc221be860222c2eb",
+  10746
+ ],
+ "clients/windows/src/bin/fixture.rs": [
+  "b81ca29d36f410876102d26df2a5b8d293b85f96",
+  6450
+ ],
+ "clients/windows/src/brain.rs": [
+  "3f21844b593e80273ebea191580d6cc6b3aac4e1",
+  17551
+ ],
+ "clients/windows/src/frame.rs": [
+  "c00f87690e90df3c3092252e1212804661f57c9a",
+  24149
+ ],
+ "clients/windows/src/hooks.rs": [
+  "6bec6b8355e8ba25186d975aa953e3c282bd596f",
+  6492
+ ],
+ "clients/windows/src/keys.rs": [
+  "1768a86f0bd31d8c74263e04da58141164ac2fe5",
+  54139
+ ],
+ "clients/windows/src/lib.rs": [
+  "2734695cf0204524972a91c7a6bc7610b4f01a06",
+  7850
+ ],
+ "clients/windows/src/main.rs": [
+  "a10ab9928ee0b22c457dc0ae224da8268d358e7a",
+  64
+ ],
+ "clients/windows/src/uia.rs": [
+  "40c57e306aba3ed873a5bf452bafa7924ca5d7cb",
+  24359
+ ],
+ "clients/windows/src/win/ax.rs": [
+  "478de96485d5c3c7d5ad6063caeffd1a89c65006",
+  13826
+ ],
+ "clients/windows/src/win/capture.rs": [
+  "02668327fd5f531e189ddb5c9bf9824ab8bca993",
+  18878
+ ],
+ "clients/windows/src/win/input.rs": [
+  "173be88c0212b429f21a47117a36977c6ee73c6c",
+  12824
+ ],
+ "clients/windows/src/win/jpeg.rs": [
+  "7df2a0b949aa9a87d7445ffc320ae24f7abc0ae9",
+  4286
+ ],
+ "clients/windows/src/win/mod.rs": [
+  "d249c2509871cd8280b0c73a4718cf1f89c7156a",
+  2095
+ ],
+ "clients/windows/src/win/monitor.rs": [
+  "7c08e61124e9718137e2683518172744847f161e",
+  6748
+ ],
+ "clients/windows/src/win/probe.rs": [
+  "9d25326dd4bb9fa4f758d101c64b35d8517badbe",
+  9039
+ ],
+ "clients/windows/src/winlist.rs": [
+  "36618e6b21744220aea77baa64a93246899a15fd",
+  34697
+ ],
+ "clients/windows/tests/brain_connection_hint.rs": [
+  "44b1c587f87e650cf3ad284b0fe37d8891c0230a",
+  1543
+ ],
+ "clients/windows/tests/brain_platform.rs": [
+  "726c2188fbb503688cbd30bbfe56978c2236538e",
+  3290
+ ],
+ "clients/windows/tests/e2e_windows.rs": [
+  "52c58fb8c5e6ae6ccb5d998763a0da67b98ec5ae",
+  15614
+ ]
+}

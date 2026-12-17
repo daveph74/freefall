@@ -7,6 +7,10 @@ import tempfile
 import threading
 import time
 import unittest
+import tarfile
+import hashlib
+import io
+import compat
 from unittest.mock import patch
 
 from PyQt5.QtTest import QTest
@@ -104,6 +108,74 @@ class Runtime(unittest.TestCase):
         self.assertEqual(result,"100000")
 
 
+    def test_loader_failure_is_first(self):
+        with self.assertRaisesRegex(RuntimeError, "Repair X11 client"):
+            rt.summary(1, "brain python: ok\nnote: startup\nbrain listening on ws://127.0.0.1:8765\nclient: version GLIBC_2.39 not found")
+
+    def test_ubuntu_2204_and_2404(self):
+        engine = rt.ROOT/"engine-0.3.0/AppRun"
+        engine.parent.mkdir()
+        engine.touch()
+        with patch.dict(os.environ, {"XDG_SESSION_TYPE":"x11","WAYLAND_DISPLAY":""}):
+            for version, expected in [("2.35",True),("2.39",False),("2.40",False)]:
+                with patch.object(os,"confstr",return_value="glibc " + version):
+                    self.assertEqual(compat.needed(engine), expected)
+            with patch.object(compat, "wayland", return_value=True):
+                self.assertFalse(compat.needed(engine))
+
+    def test_repair_with_fake_build_and_real_pty(self):
+        engine = rt.ROOT/"engine-0.3.0/AppRun"
+        engine.parent.mkdir()
+        engine.write_text("unmodified")
+        (engine.parent/"python").mkdir()
+        app = b'#!/bin/sh\nexec "$(dirname "$0")/usr/bin/freefall-linux" "$@"\n'
+        rel = "clients/linux/packaging/AppRun"
+        hashes = {rel:[hashlib.sha1(b"blob %d\0"%len(app)+app).hexdigest(),len(app)]}
+        def download(job,url,path):
+            with tarfile.open(path,"w:gz") as tf:
+                for key in [rel,"../../unexpected"]:
+                    item=tarfile.TarInfo("repo/"+key)
+                    item.size=len(app)
+                    tf.addfile(item,io.BytesIO(app))
+        def build(args,cwd,timeout,env):
+            self.assertIn("--locked",args)
+            binary=cwd/"target/release/freefall-linux"
+            binary.parent.mkdir(parents=True)
+            binary.write_text("#!/bin/sh\necho 'brain verified: ok'\necho 'cmd ok=true dry run'\n")
+        with patch.object(compat,"download",download), patch.object(compat,"SOURCES",hashes), \
+             patch.object(compat,"toolchain",return_value={}), patch.object(self.job,"command",build), \
+             patch.object(compat,"wayland",return_value=False), patch.object(compat,"older_glibc",return_value=True), \
+             patch.object(rt,"ENGINE",engine), patch.object(rt.socket,"socket") as sock:
+            sock.return_value.__enter__.return_value.connect_ex.return_value=111
+            original=hashes[rel][0]
+            hashes[rel][0]="invalid"
+            with self.assertRaisesRegex(RuntimeError,"checksum"):
+                self.job.repair()
+            hashes[rel][0]=original
+            with self.assertRaisesRegex(RuntimeError,"demo failed"):
+                compat.build(self.job,rt.ROOT,engine,lambda p: (_ for _ in ()).throw(RuntimeError("demo failed")))
+            self.assertFalse(compat.launcher(rt.ROOT).exists())
+            with patch.object(self.job,"command",side_effect=RuntimeError("compiler failed")):
+                with self.assertRaisesRegex(RuntimeError,"compiler failed"):
+                    self.job.repair()
+            self.assertFalse(compat.launcher(rt.ROOT).exists())
+            self.assertIn("passed",self.job.repair())
+            self.assertEqual(engine.read_text(),"unmodified")
+            self.assertFalse(compat.needed(engine))
+            self.assertIn("ok=true",self.job.run(*rt.request("hi","fake:demo","dry-run","")))
+            self.assertFalse(any(rt.ROOT.glob("client-build-*")))
+
+    def test_temp_compiler_verification(self):
+        with patch.object(self.job,"command",side_effect=FileNotFoundError), \
+             patch.object(compat, "download", lambda j,u,p:p.write_bytes(b"bad")):
+            with self.assertRaisesRegex(RuntimeError,"compiler|checksum"):
+                compat.toolchain(self.job,rt.ROOT)
+
+    def test_silent_input(self):
+        with self.assertRaisesRegex(ValueError,"silent"):
+            self.job.transcribe(bytes(16000))
+
+
 class Panel(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -163,6 +235,16 @@ class Panel(unittest.TestCase):
             self.assertIsNone(w.job)
             self.assertFalse(w.entry.text())
 
+    def test_microphone_test_never_submits(self):
+        w=self.w
+        w.auto.setChecked(True)
+        w.job = rt.Job(lambda *_:None)
+        with patch.object(w,"submit") as submit:
+            w.receive(w.job,"mic-test","Testing speech")
+            submit.assert_not_called()
+            self.assertFalse(w.entry.text())
+            self.assertIn("Testing speech",w.log[0])
+
     def test_listener_to_engine(self):
         # Simulate the physical microphone, model and engine. Run actual Qt,
         # audio buffering, voice worker I/O, subprocess launch and terminal I/O.
@@ -177,7 +259,7 @@ class Panel(unittest.TestCase):
         w=self.w
         with patch.dict(os.environ, {"PATH":str(self.folder)+":"+os.environ['PATH']}), \
              patch.multiple(rt,ROOT=self.folder,ENGINE=engine,VOICE=Path(sys.executable),WORKER=worker), \
-             patch.object(rt,"voice_ready",return_value=True), patch.object(rt.socket,"socket") as sock:
+             patch.object(compat,"older_glibc",return_value=False), patch.object(rt,"voice_ready",return_value=True), patch.object(rt.socket,"socket") as sock:
             sock.return_value.__enter__.return_value.connect_ex.return_value=111
             w.reset()
             QTest.mousePress(w.mic,Qt.LeftButton)
