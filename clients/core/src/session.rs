@@ -839,12 +839,17 @@ impl<T: Transport> Client<T> {
     /// in dry-run, report the plan).
     fn post_line(&mut self, c: &WireCommand, line: Line, target: Option<TargetBinding>) -> Result<Value, String> {
         let seq = c.frame_seq.or(c.seq).ok_or("no_frame_mapping")?;
-        let mapping = self
-            .frames
-            .iter()
-            .find(|(s, _)| *s == seq)
-            .map(|(_, m)| *m)
-            .ok_or("no_frame_mapping")?;
+        let own = self.frames.iter().find(|(s, _)| *s == seq).map(|(_, m)| *m);
+        // Typing and shortcuts use no position, so the newest frame serves
+        // when the step's own frame has left the history (a step can wait
+        // most of a minute in the approval dialog). Pointer lines still need
+        // the frame they were planned on.
+        let newest = || {
+            (line.point().is_none() && !matches!(line, Line::Hold { .. }))
+                .then(|| self.frames.back().map(|(_, m)| *m))
+                .flatten()
+        };
+        let mapping = own.or_else(newest).ok_or("no_frame_mapping")?;
         let events = plan::plan(&line, &mapping)?;
         if self.cfg.mode == Mode::DryRun {
             let planned: Vec<String> = events.iter().map(ToString::to_string).collect();

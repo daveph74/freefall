@@ -1316,6 +1316,30 @@ mod desktop_review {
     }
 
     #[test]
+    fn typing_approved_after_a_long_dialog_still_runs() {
+        // The person may take most of a minute in the dialog while new frames
+        // push the step's own frame out of the history. Typing and shortcuts
+        // do not depend on where anything was; clicks still do.
+        let mut r = review(Mode::Drive, APPROVE);
+        for _ in 0..20 {
+            assert!(r.c.capture_once().unwrap());
+            while !r.brain.idle() {}
+        }
+        let res = command(
+            &mut r.brain,
+            &mut r.c,
+            json!([
+                drive_cmd("c1", "type \"Drive test passed\""),
+                drive_cmd("c2", "key ctrl+a"),
+                drive_cmd("c3", "click 250 150")
+            ]),
+        );
+        assert_eq!(res[0]["ok"], json!(true), "{res:?}");
+        assert_eq!(res[1]["ok"], json!(true), "{res:?}");
+        assert_eq!(res[2]["error"], json!("no_frame_mapping"), "{res:?}");
+    }
+
+    #[test]
     fn background_text_review_still_works() {
         let mut r = review(Mode::Background, APPROVE);
         ask(&mut r, "k1", "c1", "type #2 \"Lunch at one?\" (field)", 60.0);
