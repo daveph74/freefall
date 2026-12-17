@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-only
-"""Freefall Desktop: local speech and the unmodified Linux release."""
+"""Freefall Desktop: local speech and the Linux engine."""
 from contextlib import ExitStack
 import hashlib
 import array
@@ -64,6 +64,8 @@ def request(text, provider, mode, target, key=""):
             env.pop(k)
     env.update(FREEFALL_PROVIDER=provider, FREEFALL_DECIDER="local", FREEFALL_POINTER="off",
                FREEFALL_CONFIRMATIONS="true", PYTHONUNBUFFERED="1")
+    if vendor == "chatgpt" and os.environ.get("FREEFALL_CODEX_BIN"):
+        env["FREEFALL_CODEX_BIN"] = os.environ["FREEFALL_CODEX_BIN"]
     if vendor in KEYS:
         name = KEYS[vendor]
         env[name] = key.strip() or os.environ.get(name, "")
@@ -188,7 +190,10 @@ class Job:
             raise ValueError("Microphone signal is silent. Check mute and choose a microphone in Settings.")
         out = self.command([str(VOICE), str(WORKER), "listen"], 90, data=pcm)
         if not out:
-            raise ValueError("Audio received but no words recognised. Check the microphone in Settings and try a longer phrase.")
+            seconds = len(pcm) / 32000
+            hint = ("Input is very quiet. Check the microphone and input volume."
+                    if peak < 650 else "Try Settings → Test mic and speak for a few seconds.")
+            raise ValueError(f"No words recognised in {seconds:.1f} seconds. {hint}")
         return out
 
     def run(self, args, env, candidate=None):
@@ -198,10 +203,10 @@ class Job:
                 if "--fake" not in args or env.get("FREEFALL_PROVIDER") != "fake:demo":
                     raise RuntimeError("A test client may only run the offline demo.")
                 args = [str(candidate)] + args[1:]
-            elif compat.launcher(ROOT).is_file() and not compat.wayland() and compat.older_glibc():
-                args = [str(compat.launcher(ROOT))] + args[1:]
-            elif compat.needed(ENGINE):
-                raise RuntimeError("Freefall requires a compatible client. Select Repair X11 client on the main panel.")
+            elif client := compat.client_for(ROOT, "--private" in args):
+                args = [str(client)] + args[1:]
+            elif compat.needed(ENGINE, "--private" in args):
+                raise RuntimeError("Select Update X11 client on the main panel.")
             # AppRun would otherwise reuse an unrelated server on the default port.
             with socket.socket() as probe:
                 probe.settimeout(.4)
@@ -251,7 +256,9 @@ class Job:
                     data += b"\nresponded\n"
                     if not self.accept:
                         raise InterruptedError("Sharing declined.")
-                if b"brain verified:" in buf:
+                if b"waiting for app window" in buf:
+                    self.notify("status", "Waiting for the selected app to redraw…")
+                elif b"brain verified:" in buf:
                     self.notify("status", "Working on your request…")
             code = p.wait(timeout=5)
             self.check()
@@ -279,7 +286,13 @@ def voice_ready():
 def summary(code, data):
     lines = [line.strip() for line in data.splitlines() if line.strip()]
     if "GLIBC_" in data and "not found" in data:
-        raise RuntimeError("This Linux client requires newer glibc. Use Repair X11 client in an X11 session.")
+        raise RuntimeError("This Linux client requires newer glibc. Use Update X11 client in an X11 session.")
+    details = [line for line in lines if line.startswith(("capture: ", "error: "))]
+    if code and ("first capture sent no frame" in data or "error: NoTargetWindow:" in data):
+        hint = "No usable app frame. Check the app name and keep its window open and visible."
+        if any("capture stopped:" in part for part in details):
+            hint = "App identity changed. Select the intended app again."
+        raise RuntimeError("\n".join([hint] + details[-3:]))
     errors = [s for s in lines if re.search(
         r"ok=false|stopped:|brain error|first capture sent no frame|confirm false|^error:", s)]
     if code or errors:

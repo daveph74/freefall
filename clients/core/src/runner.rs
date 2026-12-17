@@ -259,14 +259,36 @@ pub fn run_with_output(
         recipients.extend(disclosure::brain_recipient(&a.brain));
         gate.check(&recipients, &mut output)?;
     }
-    let sent = c.capture_once()?;
+    let private_linux = c.cfg.platform.as_deref() == Some("linux") && a.private.is_some();
+    let initial = if private_linux {
+        // Keep the same target and X Damage tracker throughout the wait.
+        // Do not dispatch a request until its first valid frame is on the wire.
+        let mut retry = false;
+        wait_for_private_frame(Duration::from_secs(4), || {
+            if retry {
+                c.poll_user()?;
+                if c.stopped() {
+                    return Err("stopped while waiting for the app window".into());
+                }
+            }
+            let sent = c.capture_once()?;
+            if !sent && !c.waiting_for_window() {
+                return Err("private capture stopped by the session guard".into());
+            }
+            if !sent && !retry {
+                output("waiting for app window".into());
+                retry = true;
+            }
+            Ok(sent)
+        })
+    } else {
+        c.capture_once()
+    };
     for line in log_lines("capture", c.log.drain(..)) {
         output(line);
     }
-    if !sent {
-        // A refused first capture (Private-mode plan or guard) used to leave
-        // no trace: the run exited 0 with nothing on screen (#793).
-        output("first capture sent no frame".into());
+    if !initial? {
+        return Err("first capture sent no frame".into());
     }
     c.send_text(text)?;
     let start = Instant::now();
@@ -322,6 +344,25 @@ pub fn log_lines(prefix: &str, log: impl IntoIterator<Item = String>) -> Vec<Str
         .collect()
 }
 
+/// Only Ok(false) is transient. A stopped session, failed ownership
+/// check or capture error is terminal and must never resubmit a command.
+fn wait_for_private_frame(
+    budget: Duration,
+    mut capture: impl FnMut() -> Result<bool, String>,
+) -> Result<bool, String> {
+    let started = Instant::now();
+    loop {
+        if capture()? {
+            return Ok(true);
+        }
+        let left = budget.saturating_sub(started.elapsed());
+        if left.is_zero() {
+            return Err("NoTargetWindow: no visible, repainted app window. Keep it open and unminimised.".into());
+        }
+        std::thread::sleep(left.min(Duration::from_millis(50)));
+    }
+}
+
 /// Answer the brain until the task ends. `Ok` when it is done or the user
 /// pressed Esc twice (their own stop, reported as a line); an error when the
 /// brain stopped it or `budget` ran out. Polls take the remaining budget, so a
@@ -373,6 +414,26 @@ fn wait_for_task<T: Transport>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn initial_private_frame_waits_for_repaint_only() {
+        let mut tries = 0;
+        let result = wait_for_private_frame(Duration::from_secs(2), || {
+            tries += 1;
+            Ok(tries == 2)
+        });
+        assert_eq!(result, Ok(true));
+        assert_eq!(tries, 2);
+        let failure = wait_for_private_frame(Duration::ZERO, || Ok(false));
+        assert!(failure.unwrap_err().contains("NoTargetWindow"));
+        let mut errors = 0;
+        let stopped = wait_for_private_frame(Duration::from_secs(1), || {
+            errors += 1;
+            Err("guard".into())
+        });
+        assert_eq!(stopped.unwrap_err(), "guard");
+        assert_eq!(errors, 1);
+    }
 
     #[test]
     fn log_lines_prefix_each_line_and_count_repeats() {

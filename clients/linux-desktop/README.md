@@ -4,30 +4,36 @@ A floating push-to-talk panel for the standard Freefall 0.3.0 Linux engine. This
 
 ![Freefall Desktop setup screen](panel.png)
 
-## Upgrading from 0.1.0
+## Upgrading from 0.1.0 or 0.1.1
 
 Quit the running app, install the new package over the previous one and reopen **Freefall Desktop**. The app reuses your model, voice installation and preferences. There is no need to uninstall the previous version.
 
-If your X11 system has glibc below 2.39, select **Repair X11 client → Build and test**. The upstream AppImage's client requires glibc 2.39. This repair compiles the matching 0.3.0 Rust client against your installed libraries. It needs internet access, 2.5 GB of temporary free space and several minutes. Leave the app open. Wait for **X11 client ready**, then try a typed dry run. You do not need to install Rust yourself or replace system glibc.
+On X11, select **Update X11 client → Build and test**. The upstream AppImage's client requires glibc 2.39. This update compiles a patched 0.3.0 Rust client against your installed libraries. The previous X11 client remains available for full-screen dry runs while the update is pending. It needs internet access, 2.5 GB of temporary free space and several minutes. Leave the app open. Wait for **X11 client ready**, then try a typed dry run. You do not need to install Rust yourself or replace system glibc.
 
-The repair downloads the [release source](https://github.com/walidboulanouar/freefall/tree/8fc22dd0255aebf05d1aa777dd2920ebdcdd472a). Only files in the packaged manifest are written, after their Git blob hashes and sizes match. It builds the X11-only target with Cargo's locked dependencies from crates.io. The Debian package depends on GCC and libc development headers. The repair can use an installed Rust 1.98 or later. Otherwise it verifies rustup-init against the pinned SHA-256 from [rust-lang/docker-rust](https://github.com/rust-lang/docker-rust/blob/master/stable/debian/12/Dockerfile) and uses a temporary Rust 1.98.1 toolchain with separate Cargo and rustup directories. The build does not edit shell profiles. Temporary build files are removed when the job returns.
+The repair downloads the [release source](https://github.com/walidboulanouar/freefall/tree/8fc22dd0255aebf05d1aa777dd2920ebdcdd472a). Only files in the packaged manifest are extracted, after their Git blob hashes and sizes match. The two updated MIT source files from this fork, runner.rs and session.rs, are verified by SHA-256 and then substituted before compilation. It builds the X11-only target with Cargo's locked dependencies from crates.io. The Debian package depends on GCC and libc development headers. The repair can use an installed Rust 1.98 or later. Otherwise it verifies rustup-init against the pinned SHA-256 from [rust-lang/docker-rust](https://github.com/rust-lang/docker-rust/blob/master/stable/debian/12/Dockerfile) and uses a temporary Rust 1.98.1 toolchain with separate Cargo and rustup directories. The build does not edit shell profiles. Temporary build files are removed when the job returns.
 
-An offline demo must report a verified engine and a successful simulated action before the candidate is installed at `~/.local/share/freefall-desktop/x11-0.3.0`. The original AppImage installation stays intact. The compatibility client is used only on X11 with older glibc. It does not enable Wayland on those systems. If a download or build fails, check Activity and retry after resolving the error.
+Native tests cover redraw delays, timeouts, immediate errors and monitor selection. An offline demo must report a verified engine and a successful simulated action before the candidate is installed at `~/.local/share/freefall-desktop/x11-0.3.0-r2`. The original AppImage installation stays intact. The updated client runs on X11 only. It does not enable Wayland on those systems. If a download or build fails, check Activity and retry after resolving the error.
 
 For an independent microphone check, select the input in **Settings**, choose **Test mic → Start test** and speak for five seconds. Activity shows a local transcript. The test never sends a command. This works even before repairing the engine.
+
+## Testing single-app capture
+
+Keep a blank Xed window visible. Choose **Dry run**, enter `xed` as the target, then type “Describe the editor window”. For a private session the client waits up to four seconds for the selected process to redraw, checks which monitor contains its visible window, and submits the command only after a valid frame. A failed capture never switches to full-screen sharing. If Activity shows NoTargetWindow, check the app name, workspace, minimisation and the app’s accessibility support. A generic screen recording message in earlier builds could mean the app window was not ready.
+
+Try **Act in app** only after a successful named dry run. This mode needs exposed accessibility controls. It cannot type into every app or send unrestricted keyboard input. Voice recognition is independent. If the first pass finds no words, the local recogniser retries with a less restrictive speech threshold. Use **Settings → Test mic** to verify your input before issuing live requests.
 
 ## Install
 
 Open the Debian package with your package installer or run the following from the download directory.
 
 ```sh
-sudo apt install ./freefall-desktop_0.1.1_amd64.deb
+sudo apt install ./freefall-desktop_0.1.2_amd64.deb
 ```
 
 Launch **Freefall Desktop** from the application menu as your normal user.
 
 1. Choose **Set up Freefall** to install the engine and local English voice recognition. For typed commands only, press **Run** on the first screen. Setup needs internet access and roughly 1 GB of free space.
-2. If offered, run **Repair X11 client** as described above. Open **Settings → Test engine and voice**. This runs Freefall's offline demo with a simulated desktop and tests installed speech recognition with a synthetic voice. It does not use the microphone or your real screen.
+2. If offered, run **Update X11 client** as described above. Open **Settings → Test engine and voice**. This runs Freefall's offline demo with a simulated desktop and tests installed speech recognition with a synthetic voice. It does not use the microphone or your real screen.
 3. Hold **Ctrl + Space** on X11 or press and hold the microphone button until you finish speaking. Wait for **Listening**, say “Please scroll down the page”, then release. Review the transcript and press **Run**. The default Offline demo returns scripted actions.
 4. To use a real screen, choose a model in **Settings**. Start with **Dry run** and a named application containing harmless example data. **Act in app** can perform supported accessibility actions in the named application. It requires a target, a working stop shortcut and explicit approval. Use the app name shown by its accessibility service. If an app doesn't expose controls through AT-SPI, some actions will be unavailable.
 
@@ -44,7 +50,7 @@ Use the minus button to collapse the panel. Drag the background to move it. The 
 
 ## Build and test
 
-Run inside this directory on an amd64 Debian-family system with the package dependencies listed in `build-deb.sh`, plus dpkg. Only Python 3.10+ and PyQt5 are necessary to run the simulated tests and build the package.
+Run inside this directory in a checkout containing the sibling core/src folder on an amd64 Debian-family system with the package dependencies listed in `build-deb.sh`, plus dpkg. Only Python 3.10+ and PyQt5 are necessary to run the simulated tests and build the package.
 
 ```sh
 /usr/bin/python3 -m unittest -v

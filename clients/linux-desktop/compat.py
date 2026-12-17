@@ -29,12 +29,30 @@ def wayland():
 
 
 def launcher(root):
+    return root / "x11-0.3.0-r2" / "AppRun"
+
+
+def previous(root):
     return root / "x11-0.3.0" / "AppRun"
 
 
-def needed(engine):
-    return (engine.is_file() and older_glibc() and not wayland()
-            and not launcher(engine.parent.parent).is_file())
+def update_available(engine):
+    return engine.is_file() and not wayland() and not launcher(engine.parent.parent).is_file()
+
+
+def client_for(root, private):
+    if wayland():
+        return None
+    if launcher(root).is_file():
+        return launcher(root)
+    if not private and previous(root).is_file():
+        return previous(root)
+    return None
+
+
+def needed(engine, private=False):
+    return (update_available(engine)
+            and (private or (older_glibc() and not previous(engine.parent.parent).is_file())))
 
 
 def extract(archive, work, check):
@@ -98,6 +116,24 @@ def toolchain(job, work):
     return env
 
 
+# The patched MIT sources come with this package. Archive extraction still
+# checks every upstream file against the pinned Git manifest first.
+OVERLAYS = {'session.rs': 'd961773fb925c01ba1840f430620dbfccc710b63f2007d31a8c650271fcec9d8', 'runner.rs': '5eee3db595e3de296fc51950cc5289a314b4ba080456f05b997dcb119c5114f4'}
+
+
+def overlay(work):
+    src = Path(__file__).resolve().parent / "capture-src"
+    if not src.is_dir():
+        src = src.parent.parent / "core/src"
+    for name, expected in OVERLAYS.items():
+        data = (src / name).read_bytes()
+        if hashlib.sha256(data).hexdigest() != expected:
+            raise RuntimeError("Capture update checksum failed. Reinstall the desktop package.")
+        dest = work / "clients/core/src" / name
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_bytes(data)
+
+
 def build(job, root, engine, test):
     if wayland():
         raise RuntimeError("This repair requires an X11 session. Choose X11 at login and retry.")
@@ -114,6 +150,7 @@ def build(job, root, engine, test):
         archive = work/"client.tar.gz"
         download(job, SOURCE, archive)
         extract(archive, work, job.check)
+        overlay(work)
         env = toolchain(job, work)
         env.update(CARGO_TARGET_DIR=str(work/"target"), CARGO_PROFILE_RELEASE_LTO="false",
                    CARGO_PROFILE_RELEASE_CODEGEN_UNITS="16", CARGO_PROFILE_RELEASE_OPT_LEVEL="1")
@@ -122,6 +159,14 @@ def build(job, root, engine, test):
                      "--manifest-path",str(work/"clients/Cargo.toml"),"-p","freefall-linux"],
                     cwd=work, timeout=1800, env=env)
         job.check()
+        job.notify("status","Testing redraw delays, timeouts and monitor selection…")
+        for pattern in ("initial_private_frame", "private_display_follows"):
+            result = job.command(["cargo","test","--locked","--release","--jobs","3",
+                                  "--manifest-path",str(work/"clients/Cargo.toml"),
+                                  "-p","freefall-client-core","--lib",pattern],
+                                 cwd=work, timeout=900, env=env)
+            if "1 passed" not in result:
+                raise RuntimeError("Capture self-test did not run. Previous client retained.")
         stage = work/"candidate"
         binary = stage/"usr/bin/freefall-linux"
         binary.parent.mkdir(parents=True)

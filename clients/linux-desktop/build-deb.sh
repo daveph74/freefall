@@ -12,7 +12,7 @@ mkdir -p "$stage/DEBIAN" "$prefix/bin" "$share/applications" "$share/icons/hicol
 chmod 755 "$stage"
 cat > "$stage/DEBIAN/control" <<'CONTROL'
 Package: freefall-desktop
-Version: 0.1.1
+Version: 0.1.2
 Section: utils
 Priority: optional
 Architecture: amd64
@@ -30,6 +30,8 @@ cat > "$prefix/bin/freefall-desktop" <<'LAUNCH'
 exec /usr/bin/python3 -EsB /usr/share/freefall-desktop/app.py "$@"
 LAUNCH
 chmod 755 "$prefix/bin/freefall-desktop"
+mkdir -p "$app/capture-src"
+install -m644 ../core/src/runner.rs ../core/src/session.rs "$app/capture-src/"
 install -m644 app.py compat.py client-sources.json runtime.py voice.py panel.py shortcut.py "$app/"
 install -m644 freefall-desktop.desktop "$share/applications/"
 install -m644 README.md "$docs/"
@@ -47,4 +49,4 @@ from panel import logo
 app = QApplication([])
 assert logo(128).save(sys.argv[1])
 ICON
-dpkg-deb --root-owner-group -Zxz --build "$stage" "${1:-freefall-desktop_0.1.1_amd64.deb}"
+dpkg-deb --root-owner-group -Zxz --build "$stage" "${1:-freefall-desktop_0.1.2_amd64.deb}"

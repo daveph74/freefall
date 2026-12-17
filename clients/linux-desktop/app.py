@@ -90,7 +90,7 @@ class Desktop(Floating):
         self.detail.setFixedHeight(42)
         self.home.addWidget(self.title)
         self.home.addWidget(self.detail)
-        self.fix = button("Repair X11 client", self.repair, "run")
+        self.fix = button("Update X11 client", self.repair, "run")
         self.home.addWidget(self.fix)
         self.mic = self.talk_button("Hold to talk")
         self.stopper = button("Stop", self.stop, "stop")
@@ -297,11 +297,13 @@ class Desktop(Floating):
         self.pulse.update()
 
     def reset(self):
-        self.fix.setVisible(compat.needed(rt.ENGINE))
+        self.fix.setVisible(compat.update_available(rt.ENGINE))
         if compat.needed(rt.ENGINE):
             self.status("Client update needed", "Build an X11 client for your installed version of Linux.")
         elif not rt.ENGINE.is_file():
             self.status("Set up Freefall", "Install local voice and the engine, or use Run for text only.")
+        elif compat.update_available(rt.ENGINE) and compat.previous(rt.ROOT).is_file():
+            self.status("App capture update", "Update X11 for single-app capture. Full-screen dry runs are still available.")
         elif not rt.voice_ready():
             self.status("Ready to type", "Add local voice to use the microphone.")
         else:
@@ -329,8 +331,8 @@ class Desktop(Floating):
     def repair(self):
         if self.job or self.recorder:
             return
-        if ask(self, "Build a compatible X11 client?",
-               "Download verified Freefall 0.3.0 source from GitHub and locked dependencies from crates.io. "
+        if ask(self, "Update single-app capture?",
+               "Build the bundled capture changes with verified Freefall source from GitHub and locked dependencies from crates.io. "
                "If needed, download a temporary compiler from rust-lang.org. Allow several minutes and 2.5 GB of temporary space. "
                "The new client must pass an offline demo. System glibc and the original engine stay unchanged.",
                "Build and test"):
@@ -435,7 +437,7 @@ class Desktop(Floating):
         if not rt.ENGINE.exists():
             self.setup(False)
             return
-        if compat.needed(rt.ENGINE):
+        if compat.needed(rt.ENGINE, bool(self.target.text().strip()) and self.spec() != "fake:demo"):
             self.expand()
             self.repair()
             return
@@ -527,7 +529,7 @@ class Desktop(Floating):
                 self.speaker.closeWriteChannel()
         elif kind=="repair":
             self.expand()
-            self.status("X11 client ready","The offline demo passed. Try a typed dry run.")
+            self.status("X11 client ready","Capture tests and offline demo passed. Try a named app in Dry run.")
             self.append(value)
         elif kind=="check":
             self.status("Test complete", "See Activity for results. No microphone or screen was used.")
@@ -535,7 +537,7 @@ class Desktop(Floating):
         elif kind=="install":
             self.apply_shortcut()
             self.reset()
-            self.append("Setup complete. Select Repair X11 client." if compat.needed(rt.ENGINE) else value)
+            self.append("Setup complete. Select Update X11 client." if compat.needed(rt.ENGINE) else value)
 
     def append(self,text):
         self.log.insert(0,text)

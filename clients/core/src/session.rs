@@ -289,6 +289,11 @@ impl<T: Transport> Client<T> {
         self.send(ev::INPUT_TEXT_APPEND, &json!({ "text": text }))
     }
 
+    /// No frame was sent, and a new window list may make it possible.
+    pub(crate) fn waiting_for_window(&self) -> bool {
+        self.seq == 0 && !self.stopped && self.guard.tripped().is_none() && self.binding().is_some()
+    }
+
     /// Capture and send one frame if the scope allows it, then the target's
     /// element table (Private mode). Returns whether a frame was sent.
     pub fn capture_once(&mut self) -> Result<bool, String> {
@@ -298,9 +303,20 @@ impl<T: Transport> Client<T> {
         // Live layout first (#748): bounds, windows and input must agree
         // with the OS right now, not with startup coordinates.
         self.b.capture.refresh();
+        let windows = self.b.capture.windows();
+        // The first X11 window list can be empty until the target repaints.
+        // Choose a monitor only from this exact process's visible windows.
+        // Keep the selected monitor fixed after we have sent a frame.
+        if self.seq == 0
+            && self.cfg.platform.as_deref() == Some("linux")
+            && let Some(target) = self.binding()
+            && let Some(id) = privacy::private_display(target, &self.b.capture.displays(), &windows)
+            && let CaptureScope::Private { display, .. } = &mut self.cfg.scope
+        {
+            *display = id;
+        }
         let display = self.cfg.scope.display();
         let bounds = self.b.capture.display_bounds(display).ok_or("unknown display")?;
-        let windows = self.b.capture.windows();
         let plan = match privacy::plan_capture(&self.cfg.scope, bounds, &windows) {
             Ok(p) => p,
             Err(why) => {

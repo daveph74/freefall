@@ -109,7 +109,7 @@ class Runtime(unittest.TestCase):
 
 
     def test_loader_failure_is_first(self):
-        with self.assertRaisesRegex(RuntimeError, "Repair X11 client"):
+        with self.assertRaisesRegex(RuntimeError, "Update X11 client"):
             rt.summary(1, "brain python: ok\nnote: startup\nbrain listening on ws://127.0.0.1:8765\nclient: version GLIBC_2.39 not found")
 
     def test_ubuntu_2204_and_2404(self):
@@ -139,6 +139,9 @@ class Runtime(unittest.TestCase):
                     tf.addfile(item,io.BytesIO(app))
         def build(args,cwd,timeout,env):
             self.assertIn("--locked",args)
+            self.assertIn("wait_for_private_frame", (cwd/"clients/core/src/runner.rs").read_text())
+            if args[1]=="test":
+                return "test result: ok. 1 passed"
             binary=cwd/"target/release/freefall-linux"
             binary.parent.mkdir(parents=True)
             binary.write_text("#!/bin/sh\necho 'brain verified: ok'\necho 'cmd ok=true dry run'\n")
@@ -170,6 +173,43 @@ class Runtime(unittest.TestCase):
              patch.object(compat, "download", lambda j,u,p:p.write_bytes(b"bad")):
             with self.assertRaisesRegex(RuntimeError,"compiler|checksum"):
                 compat.toolchain(self.job,rt.ROOT)
+
+    def test_update_keeps_previous_full_screen_only(self):
+        engine = rt.ROOT/"engine-0.3.0/AppRun"
+        engine.parent.mkdir()
+        engine.touch()
+        old = compat.previous(rt.ROOT)
+        old.parent.mkdir()
+        old.touch()
+        with patch.object(compat,"wayland",return_value=False), patch.object(compat,"older_glibc",return_value=True):
+            self.assertTrue(compat.update_available(engine))
+            self.assertFalse(compat.needed(engine))
+            self.assertTrue(compat.needed(engine,True))
+            self.assertEqual(compat.client_for(rt.ROOT,False),old)
+            self.assertIsNone(compat.client_for(rt.ROOT,True))
+            new = compat.launcher(rt.ROOT)
+            new.parent.mkdir()
+            new.touch()
+            self.assertFalse(compat.needed(engine,True))
+            self.assertEqual(compat.client_for(rt.ROOT,True),new)
+            self.assertTrue(old.exists())
+
+    def test_private_capture_diagnostics(self):
+        transcript = ("capture: no frame: NoTargetWindow\nfirst capture sent no frame\n"
+                      "log: brain error instant: No screen frame yet\nerror: task stopped")
+        with self.assertRaisesRegex(RuntimeError, "NoTargetWindow"):
+            rt.summary(1,transcript)
+        self.assertEqual(rt.summary(0, "capture: no frame: NoTargetWindow\na ok=true dry run"),
+                         "a ok=true dry run")
+        with self.assertRaisesRegex(RuntimeError, "identity changed"):
+            rt.summary(1, "capture: capture stopped: owner mismatch\nerror: first capture sent no frame")
+
+    def test_codex_override_is_scoped(self):
+        with patch.dict(os.environ, {"FREEFALL_CODEX_BIN":"/opt/bin/codex","FREEFALL_OWNER_TOKEN":"unsafe"}):
+            env=rt.request("hello","chatgpt:","dry-run","")[1]
+            self.assertEqual(env["FREEFALL_CODEX_BIN"],"/opt/bin/codex")
+            self.assertNotIn("FREEFALL_OWNER_TOKEN",env)
+            self.assertNotIn("FREEFALL_CODEX_BIN",rt.request("hi","fake:demo","dry-run","")[1])
 
     def test_silent_input(self):
         with self.assertRaisesRegex(ValueError,"silent"):
