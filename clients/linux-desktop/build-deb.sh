@@ -1,6 +1,7 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-3.0-only
 set -eu
+umask 022  # package folders must not be group-writable
 cd "$(dirname "$0")"
 stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
@@ -12,7 +13,7 @@ mkdir -p "$stage/DEBIAN" "$prefix/bin" "$share/applications" "$share/icons/hicol
 chmod 755 "$stage"
 cat > "$stage/DEBIAN/control" <<'CONTROL'
 Package: freefall-desktop
-Version: 0.1.4
+Version: 0.1.5
 Section: utils
 Priority: optional
 Architecture: amd64
@@ -32,7 +33,7 @@ LAUNCH
 chmod 755 "$prefix/bin/freefall-desktop"
 mkdir -p "$app/capture-src"
 install -m644 ../core/src/runner.rs ../core/src/session.rs "$app/capture-src/"
-install -m644 app.py confirm.py compat.py client-sources.json runtime.py voice.py panel.py shortcut.py "$app/"
+install -m644 app.py confirm.py compat.py client-sources.json net.py runtime.py voice.py panel.py shortcut.py "$app/"
 install -m644 freefall-desktop.desktop "$share/applications/"
 install -m644 README.md "$docs/"
 cat > "$docs/copyright" <<'NOTICE'
@@ -49,4 +50,4 @@ from panel import logo
 app = QApplication([])
 assert logo(128).save(sys.argv[1])
 ICON
-dpkg-deb --root-owner-group -Zxz --build "$stage" "${1:-freefall-desktop_0.1.4_amd64.deb}"
+dpkg-deb --root-owner-group -Zxz --build "$stage" "${1:-freefall-desktop_0.1.5_amd64.deb}"

@@ -7,7 +7,9 @@ import sys
 
 prepare = sys.argv[1] == "prepare"
 os.environ["HF_HUB_DISABLE_TELEMETRY"] = "1"
-if not prepare:
+if prepare:
+    import net  # noqa: F401  (tries IPv4 first for the model download)
+else:
     os.environ["HF_HUB_OFFLINE"] = "1"
 import numpy as np
 from faster_whisper import WhisperModel

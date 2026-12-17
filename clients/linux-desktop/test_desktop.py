@@ -121,6 +121,42 @@ class Runtime(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError,"checksum"):
                 self.job.install(False)
 
+    def test_setup_downloads_try_ipv4_first(self):
+        # A network can advertise IPv6 that goes nowhere. Python then waits for
+        # each IPv6 address to time out, longer than the whole setup may take.
+        (rt.ROOT/"numpy.py").touch()
+        (rt.ROOT/"faster_whisper.py").write_text(
+            "import socket\n"
+            "class WhisperModel:\n"
+            "    def __init__(self, *a, **k):\n"
+            "        print([r[4][0] for r in socket.getaddrinfo('host', 443)])\n")
+        (rt.ROOT/"fixed.py").write_text(
+            "import runpy, socket, sys\n"
+            "def lookup(*a, **k):\n"
+            "    return [(f, socket.SOCK_STREAM, 6, '', (ip, 443)) for f, ip in (\n"
+            "        (socket.AF_INET6, '::1'), (socket.AF_INET, '127.0.0.1'),\n"
+            "        (socket.AF_INET6, '::2'), (socket.AF_INET, '127.0.0.2'))]\n"
+            "socket.getaddrinfo = lookup\n"
+            "sys.argv = sys.argv[1:]\n"
+            "sys.path.insert(0, __import__('os').path.dirname(sys.argv[0]))\n"
+            "runpy.run_path(sys.argv[0], run_name='__main__')\n")
+        result = self.job.command([sys.executable, str(rt.ROOT/"fixed.py"), str(rt.WORKER), "prepare"])
+        self.assertEqual(result, "['127.0.0.1', '127.0.0.2', '::1', '::2']")
+
+    def test_speech_packages_install_through_the_ipv4_first_pip(self):
+        engine = rt.ROOT/"engine-0.3.0/AppRun"
+        engine.parent.mkdir()
+        engine.touch()
+        calls = []
+        self.job.command = lambda args, *a, **k: calls.append(args)
+        with patch.object(rt, "ENGINE", engine), patch.object(rt, "VOICE", rt.ROOT/"whisper/bin/python"):
+            self.job.install(True)
+        pip = next(c for c in calls if "faster-whisper==1.2.1" in c)
+        self.assertEqual(Path(pip[1]).name, "net.py")
+        self.assertTrue(Path(pip[1]).is_file())
+        self.assertEqual(pip[2], "install")
+        self.assertIn("--only-binary=:all:", pip)
+
     def test_command_data_and_timeout_polling(self):
         result=self.job.command([sys.executable,"-c","import sys,time;time.sleep(.25);print(len(sys.stdin.buffer.read()))"],data=b"a"*100000)
         self.assertEqual(result,"100000")

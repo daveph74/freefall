@@ -4,7 +4,9 @@ A floating push-to-talk panel for the standard Freefall 0.3.0 Linux engine. This
 
 ![Freefall Desktop setup screen](panel.png)
 
-## Upgrading from 0.1.0 through 0.1.3
+## Upgrading from 0.1.0 through 0.1.4
+
+Version 0.1.5 fixes local voice setup on networks that advertise IPv6 without a working connection. Setup could wait on the speech model download until it timed out. The downloads now try IPv4 first and keep IPv6 as the fallback.
 
 Version 0.1.4 prevents simultaneous X11 updates from building two clients for the same directory. An existing r3 launcher is reused.
 
@@ -35,7 +37,7 @@ This preview applies only to engine confirmation requests in verified private se
 Open the Debian package with your package installer or run the following from the download directory.
 
 ```sh
-sudo apt install ./freefall-desktop_0.1.4_amd64.deb
+sudo apt install ./freefall-desktop_0.1.5_amd64.deb
 ```
 
 Launch **Freefall Desktop** from the application menu as your normal user.

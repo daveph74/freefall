@@ -21,6 +21,7 @@ ROOT = Path.home() / ".local/share/freefall-desktop"
 ENGINE = ROOT / "engine-0.3.0" / "AppRun"
 VOICE = ROOT / "whisper" / "bin/python"
 WORKER = Path(__file__).with_name("voice.py")
+PIP = Path(__file__).with_name("net.py")
 URL = "https://github.com/walidboulanouar/freefall/releases/download/v0.3.0/Freefall-linux-x86_64.AppImage"
 DIGEST = "40750bd353c954faa61611cdf4afc6e819dec972d1028a6199eb9b20e6834327"
 PROMPT = "Press Enter to accept, or type n and Enter to stop:"
@@ -159,7 +160,7 @@ class Job:
         if voice and not voice_ready():
             self.notify("status", "Installing local speech packages…")
             self.command(["/usr/bin/python3", "-m", "venv", str(VOICE.parents[1])])
-            self.command([str(VOICE), "-m", "pip", "install", "--disable-pip-version-check",
+            self.command([str(VOICE), str(PIP), "install", "--disable-pip-version-check",
                           "--only-binary=:all:", "faster-whisper==1.2.1"], 1200)
             self.notify("status", "Downloading Whisper base.en…")
             self.command([str(VOICE), str(WORKER), "prepare"], 1200)
