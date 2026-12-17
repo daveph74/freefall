@@ -345,7 +345,7 @@ class Runtime(unittest.TestCase):
                           ("drive_needs_one_app_and_the_users_consent", "freefall-client-core"),
                           ("desktop_review_requires_exact_field_command", "freefall-client-core")]:
             self.assertEqual(tests.get(name), pkg, name)
-        self.assertEqual(compat.launcher(rt.ROOT).parent.name, "x11-0.3.0-r6")
+        self.assertEqual(compat.launcher(rt.ROOT).parent.name, "x11-0.3.0-r7")
 
     def test_temp_compiler_verification(self):
         with patch.object(self.job,"command",side_effect=FileNotFoundError), \

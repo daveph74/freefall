@@ -1279,6 +1279,43 @@ mod desktop_review {
     }
 
     #[test]
+    fn a_drive_press_clicks_the_middle_of_the_listed_control() {
+        // Some GTK widgets have no accessibility action, and on Mint 21 an
+        // accessibility action can crash the app: Drive has the mouse, so a
+        // press is a click through the same app-only checks as any click.
+        let mut r = review(Mode::Drive, APPROVE);
+        let el = |n| json!({"table": "t1", "n": n});
+        let res = command(
+            &mut r.brain,
+            &mut r.c,
+            json!([
+                {"cmd_id": "c1", "line": "press #1", "frame_seq": 1, "mode": "drive", "element": el(1)},
+                drive_cmd("c2", "click 250 150")
+            ]),
+        );
+        assert_eq!(res[0]["ok"], json!(true), "{res:?}");
+        assert_eq!(res[0]["observed"]["element"]["title"], json!("Body"), "{res:?}");
+        assert!(r.h.acted.borrow().is_empty(), "no accessibility action in drive");
+        let posted = r.h.posted.borrow();
+        let downs = posted
+            .iter()
+            .filter(|(_, e)| matches!(e, PlannedEvent::MouseDown { .. }))
+            .count();
+        assert_eq!(downs, 2, "{posted:?}");
+        let moves: Vec<_> = posted
+            .iter()
+            .filter_map(|(_, e)| match e {
+                PlannedEvent::MouseMove { x, y } => Some((*x, *y)),
+                _ => None,
+            })
+            .collect();
+        // The Body field is at 100,100 300x100 in frame pixels: the press
+        // lands where a click on its middle does.
+        assert_eq!(moves.len(), 2, "{posted:?}");
+        assert_eq!(moves[0], moves[1], "{posted:?}");
+    }
+
+    #[test]
     fn background_text_review_still_works() {
         let mut r = review(Mode::Background, APPROVE);
         ask(&mut r, "k1", "c1", "type #2 \"Lunch at one?\" (field)", 60.0);

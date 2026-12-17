@@ -832,6 +832,12 @@ impl<T: Transport> Client<T> {
         if let Line::Open { target } = &line {
             return self.open(target);
         }
+        self.post_line(c, line, target)
+    }
+
+    /// Plan a pointer or key line on the command's frame and post it (or,
+    /// in dry-run, report the plan).
+    fn post_line(&mut self, c: &WireCommand, line: Line, target: Option<TargetBinding>) -> Result<Value, String> {
         let seq = c.frame_seq.or(c.seq).ok_or("no_frame_mapping")?;
         let mapping = self
             .frames
@@ -1021,6 +1027,21 @@ impl<T: Transport> Client<T> {
                 AxAction::Insert(_) => "insert",
             };
             return Ok(json!({ "via": "dry-run", "planned": [format!("ax {verb} #{n}")], "element": read_back }));
+        }
+        // Drive on Linux has the mouse: a press is a click in the middle of
+        // the control, through the same app-only checks as any click. Some
+        // GTK widgets have no accessibility action, and on Mint 21
+        // (at-spi2-atk 2.38) an accessibility action can crash the app.
+        if action == AxAction::Press && self.cfg.mode == Mode::Drive && self.cfg.platform.as_deref() == Some("linux") {
+            let click = Line::Click {
+                x: current.x + current.w / 2,
+                y: current.y + current.h / 2,
+                button: lines::Button::Left,
+                count: 1,
+            };
+            let mut posted = self.post_line(c, click, Some(target))?;
+            posted["element"] = read_back;
+            return Ok(posted);
         }
         let via = self.b.ax.act(target, &current, &action)?;
         Ok(json!({ "via": via, "element": read_back }))

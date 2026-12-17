@@ -6,6 +6,8 @@ A floating push-to-talk panel for the standard Freefall 0.3.0 Linux engine. This
 
 ## Upgrading from 0.1.0 through 0.1.8
 
+Version 0.1.10 fixes Drive in apps such as Xed: a press on a listed control is now a mouse click in its middle, through the same app-only checks, instead of an accessibility action that some GTK controls lack (and that can crash GTK apps on Mint 21). Select **Update X11 client** once after upgrading; it builds the r7 client.
+
 Version 0.1.9 adds **Drive** (below): the mouse and keyboard in one app you allow, with a dialog before each send, delete, payment or close. Select **Update X11 client** once after upgrading; it builds the r6 client.
 
 Version 0.1.8 makes short requests such as “type David” work in a named app. The engine used to answer them itself with keyboard input, which this mode refuses. It needs the r5 X11 client.
@@ -55,7 +57,7 @@ This preview applies only to engine confirmation requests in verified private se
 Open the Debian package with your package installer or run the following from the download directory.
 
 ```sh
-sudo apt install ./freefall-desktop_0.1.9_amd64.deb
+sudo apt install ./freefall-desktop_0.1.10_amd64.deb
 ```
 
 Launch **Freefall Desktop** from the application menu as your normal user.
