@@ -303,6 +303,9 @@ def summary(code, data):
         if any("capture stopped:" in part for part in details):
             hint = "App identity changed. Select the intended app again."
         raise RuntimeError("\n".join([hint] + details[-3:]))
+    closed = re.search(r"^error: --private (.{1,40}): no app with a window", data, re.M)
+    if closed:
+        raise RuntimeError(f"“{closed[1]}” is not open. Open it, check the name and try again.\n" + "\n".join(details[-1:]))
     if any(s.startswith("log: confirm false: desktop text review") for s in lines):
         raise RuntimeError("Text insertion was not approved. Check the request and try again.")
     if any(s.startswith("log: confirm false:") for s in lines):

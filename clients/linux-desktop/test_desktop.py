@@ -183,6 +183,15 @@ class Runtime(unittest.TestCase):
                 self.assertEqual(len(tries), 1 if failures == "stop" else 2)
             (rt.ROOT/"voice-ready").unlink(missing_ok=True)
 
+    def test_closed_app_is_named_plainly(self):
+        line = "error: --private xed: no app with a window or accessibility tree has that name"
+        with self.assertRaises(RuntimeError) as raised:
+            rt.summary(1, "brain python: ok\n" + line)
+        first, _, rest = str(raised.exception).partition("\n")
+        self.assertEqual(first, "“xed” is not open. Open it, check the name and try again.")
+        self.assertLess(len(first), 88)  # longer first lines are hidden on the panel
+        self.assertIn(line, rest)
+
     def test_command_data_and_timeout_polling(self):
         result=self.job.command([sys.executable,"-c","import sys,time;time.sleep(.25);print(len(sys.stdin.buffer.read()))"],data=b"a"*100000)
         self.assertEqual(result,"100000")
