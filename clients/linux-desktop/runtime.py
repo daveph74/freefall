@@ -65,6 +65,8 @@ def request(text, provider, mode, target, key=""):
             env.pop(k)
     env.update(FREEFALL_PROVIDER=provider, FREEFALL_DECIDER="local", FREEFALL_POINTER="off",
                FREEFALL_CONFIRMATIONS="true", PYTHONUNBUFFERED="1")
+    if target and not demo and not compat.wayland():
+        env["FREEFALL_DESKTOP_ELEMENTS"] = "1"  # the client tells the model what Act in app can do
     if mode == "background" and not compat.wayland():
         env["FREEFALL_DESKTOP_REVIEW"] = "1"
     if vendor == "chatgpt" and os.environ.get("FREEFALL_CODEX_BIN"):

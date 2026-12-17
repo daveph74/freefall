@@ -2,7 +2,7 @@
 
 ## Second machine (Mint 21.1, X11, glibc 2.35), evening of 17 December
 
-A first install: this machine had no package, settings or voice model. Package **0.1.7** is installed, with engine **0.3.0**, launcher **x11-0.3.0-r4/AppRun** and Whisper base.en. The installed copy passed **Test engine and voice**.
+A first install: this machine had no package, settings or voice model. Package **0.1.7** is installed, with engine **0.3.0** and Whisper base.en. The **0.1.8** candidate and its launcher **x11-0.3.0-r5/AppRun** are built and tested. Its installation needs the user's password.
 
 | Fault found | Fix |
 | --- | --- |
@@ -11,16 +11,19 @@ A first install: this machine had no package, settings or voice model. Package *
 | A closed app and a dry run both read as something else ("no app with a window…", "ok=true"). | Plain messages, and Activity names the mode (0.1.6). |
 | The client dropped the model's closing `done "…"` answer, so "Describe the editor window" returned nothing. Dry runs never showed their plan. | The client keeps both and the panel shows them (0.1.7, r4). |
 | A plan with shortcuts or the pointer is refused in **Act in app**, with a cryptic error. The refusal is upstream's rule and stays. | The message explains it (0.1.7). |
+| "type David" always failed in **Act in app**. The engine matches short requests to instant commands and never calls the model. Those use the keyboard, which this mode refuses on Linux. The model was not told the mode's limits either: the engine sends its background hint on macOS only. | The client sends the limits ahead of the request (`outgoing` in runner.rs), which also keeps it off the instant path. The review dialog still shows the user's own words (0.1.8, r5). |
 
 Verified with ChatGPT through Codex and real Xed on this desktop, read back through AT-SPI:
 
 - Typed request for Alpha and Bravo on separate lines: the review timed out and Xed stayed empty. Repeated with **Insert once**, Xed held exactly `Alpha\nBravo`.
+- "type David" inserted David at the user's cursor on a blank line. No review dialog opened: the engine allows one plain line into an ordinary text field.
+- "please scroll down the page" answered that scrolling is not possible, and changed nothing.
 - Dry runs returned a correct description and a plan, and the document did not change.
 - The user's microphone works on the Jabra headset. base.en heard "Type Alpha and Bravo" as "Time Alpha and Brahma", so transcripts need a check.
 
 The panel was driven through its own widgets, and **Insert once** was clicked by script at the user's request. Codex needs `(umask 022; npm install -g @openai/codex)`: the engine refuses a group-writable folder. Keep that check.
 
-Still open: a spoken request carried through to an insertion in one run, adding to text at a chosen place, and apps other than Xed.
+Still open: a spoken request carried through to an insertion in one run, and apps other than Xed. Scrolling, shortcuts, the pointer and switching apps need Drive mode. The Linux client has an XTest backend for it, but `parse_args` in runner.rs refuses Drive until a consent flow exists.
 
 ## First machine
 

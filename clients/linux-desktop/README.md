@@ -4,9 +4,11 @@ A floating push-to-talk panel for the standard Freefall 0.3.0 Linux engine. This
 
 ![Freefall Desktop setup screen](panel.png)
 
-## Upgrading from 0.1.0 through 0.1.6
+## Upgrading from 0.1.0 through 0.1.7
 
-Version 0.1.7 shows the model's closing answer, lists what a dry run would have done, and names the mode in Activity. It needs the r4 X11 client: select **Update X11 client** once after installing it. Named-app requests wait for that update.
+Version 0.1.8 makes short requests such as “type David” work in a named app. The engine used to answer them itself with keyboard input, which this mode refuses. It needs the r5 X11 client.
+
+Version 0.1.7 shows the model's closing answer, lists what a dry run would have done, and names the mode in Activity. Select **Update X11 client** once after upgrading. Named-app requests wait for that update.
 
 Version 0.1.6 retries the speech packages once, so a single lost download no longer ends the setup. It changes nothing for an installation whose setup is complete.
 
@@ -20,7 +22,7 @@ On X11, select **Update X11 client → Build and test**. The upstream AppImage's
 
 The repair downloads the [release source](https://github.com/walidboulanouar/freefall/tree/8fc22dd0255aebf05d1aa777dd2920ebdcdd472a). Only files in the packaged manifest are extracted, after their Git blob hashes and sizes match. The two updated MIT source files from this fork, runner.rs and session.rs, are verified by SHA-256 and then substituted before compilation. It builds the X11-only target with Cargo's locked dependencies from crates.io. The Debian package depends on GCC and libc development headers. The repair can use an installed Rust 1.98 or later. Otherwise it verifies rustup-init against the pinned SHA-256 from [rust-lang/docker-rust](https://github.com/rust-lang/docker-rust/blob/master/stable/debian/12/Dockerfile) and uses a temporary Rust 1.98.1 toolchain with separate Cargo and rustup directories. The build does not edit shell profiles. Temporary build files are removed when the job returns.
 
-Native tests cover redraw delays, timeouts, immediate errors, monitor selection and the supported field command format. An offline demo must report a verified engine and a successful simulated action before the candidate is installed at `~/.local/share/freefall-desktop/x11-0.3.0-r4`. The original AppImage installation stays intact. The updated client runs on X11 only. It does not enable Wayland on those systems. If a download or build fails, check Activity and retry after resolving the error.
+Native tests cover redraw delays, timeouts, immediate errors, monitor selection and the supported field command format. An offline demo must report a verified engine and a successful simulated action before the candidate is installed at `~/.local/share/freefall-desktop/x11-0.3.0-r5`. The original AppImage installation stays intact. The updated client runs on X11 only. It does not enable Wayland on those systems. If a download or build fails, check Activity and retry after resolving the error.
 
 For an independent microphone check, select the input in **Settings**, choose **Test mic → Start test** and speak for five seconds. Activity shows a local transcript. The test never sends a command. This works even before repairing the engine.
 
@@ -41,7 +43,7 @@ This preview applies only to engine confirmation requests in verified private se
 Open the Debian package with your package installer or run the following from the download directory.
 
 ```sh
-sudo apt install ./freefall-desktop_0.1.7_amd64.deb
+sudo apt install ./freefall-desktop_0.1.8_amd64.deb
 ```
 
 Launch **Freefall Desktop** from the application menu as your normal user.

@@ -30,11 +30,11 @@ def wayland():
 
 
 def launcher(root):
-    return root / "x11-0.3.0-r4" / "AppRun"
+    return root / "x11-0.3.0-r5" / "AppRun"
 
 
 def previous(root):
-    for name in ("x11-0.3.0-r3", "x11-0.3.0-r2"):
+    for name in ("x11-0.3.0-r4", "x11-0.3.0-r3", "x11-0.3.0-r2"):
         if (root / name / "AppRun").is_file():
             return root / name / "AppRun"
     return root / "x11-0.3.0" / "AppRun"
@@ -122,7 +122,7 @@ def toolchain(job, work):
 
 # The patched MIT sources come with this package. Archive extraction still
 # checks every upstream file against the pinned Git manifest first.
-OVERLAYS = {'session.rs': 'f9cf2705278f4cd1c75d6c1d4063c7a73bf7535588456a01d37eadb422ade1f7', 'runner.rs': 'a85e5951f9f1fcabbb7fec6f44a2c32a2e0608a0b553f954659b00cf140581a5'}
+OVERLAYS = {'session.rs': 'f9cf2705278f4cd1c75d6c1d4063c7a73bf7535588456a01d37eadb422ade1f7', 'runner.rs': '0cb807fcb2680b47d556e333d25d0ce00a6d0a19e995fdd788f3008ba936521a'}
 
 
 def overlay(work):
@@ -179,7 +179,8 @@ def _build_locked(job, root, engine, test):
         job.check()
         job.notify("status","Testing app capture and text review…")
         for pattern in ("initial_private_frame", "private_display_follows", "desktop_review_requires_exact_field_command",
-                        "closing_answer_reads_only_done_lines"):
+                        "closing_answer_reads_only_done_lines",
+                        "desktop_request_names_what_the_app_can_do"):
             result = job.command(["cargo","test","--locked","--release","--jobs","3",
                                   "--manifest-path",str(work/"clients/Cargo.toml"),
                                   "-p","freefall-client-core","--lib",pattern],

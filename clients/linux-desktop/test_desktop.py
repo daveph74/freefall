@@ -58,6 +58,16 @@ class Runtime(unittest.TestCase):
             with patch.object(compat,"wayland",return_value=True):
                 self.assertNotIn(key,rt.request("go","chatgpt:","background","xed")[1])
 
+    def test_named_app_requests_say_what_the_app_can_do(self):
+        key = "FREEFALL_DESKTOP_ELEMENTS"
+        with patch.dict(os.environ, {key: "1"}), patch.object(compat, "wayland", return_value=False):
+            for mode in ("dry-run", "background"):
+                args, env = rt.request("type David", "chatgpt:", mode, "xed")
+                self.assertEqual(env[key], "1")  # a preview has to match the real run
+                self.assertIn("type David", args)
+            self.assertNotIn(key, rt.request("type David", "chatgpt:", "dry-run", "")[1])
+            self.assertNotIn(key, rt.request("type David", "fake:demo", "dry-run", "xed")[1])
+
     def test_denial_message(self):
         for msg in ["desktop text review", 'type #8 "secret" (field)']:
             with self.assertRaisesRegex(RuntimeError,"not approved|blocked") as raised:

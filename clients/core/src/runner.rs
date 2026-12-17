@@ -298,7 +298,9 @@ pub fn run_with_output(
     {
         c.desktop_request = Some(text.clone());
     }
-    c.send_text(text)?;
+    let elements_only = private_linux && !a.fake
+        && std::env::var("FREEFALL_DESKTOP_ELEMENTS").as_deref() == Ok("1");
+    c.send_text(&outgoing(&text, elements_only))?;
     let start = Instant::now();
     let outcome = wait_for_task(&mut c, Duration::from_secs(a.seconds), || start.elapsed());
     // Exit: let go of anything the agent still holds (the Drop does it too,
@@ -354,6 +356,23 @@ pub fn log_lines(prefix: &str, log: impl IntoIterator<Item = String>) -> Vec<Str
             n => format!("{prefix}: {line} (x{n})"),
         })
         .collect()
+}
+
+/// The request as the brain gets it. Background mode on Linux acts on listed
+/// elements only, and the brain does not tell the model so. It also answers
+/// short requests ("type David", "scroll down") itself, with keys this mode
+/// always refuses. Saying first what the app can do settles both.
+fn outgoing(text: &str, elements_only: bool) -> String {
+    if !elements_only {
+        return text.to_string();
+    }
+    format!(
+        "In this app you can act only on the listed elements: press #N to press one, and type #N \"text\" to \
+         insert text at the cursor of text field #N. Use the field that shows the document or that the request \
+         names. Every other acting line is refused here: keys, shortcuts, the pointer, scrolling, focus, open, \
+         and type without #N. If the request needs one of those, do not act: say in done what is not possible. \
+         The user's request: {text}"
+    )
 }
 
 /// Only Ok(false) is transient. A stopped session, failed ownership
@@ -426,6 +445,17 @@ fn wait_for_task<T: Transport>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn desktop_request_names_what_the_app_can_do() {
+        let sent = outgoing("type David", true);
+        assert!(sent.ends_with("The user's request: type David"), "{sent}");
+        assert!(sent.contains("type #N"));
+        // The brain runs a request that starts with a command verb itself,
+        // as keys this mode refuses. This one has to reach the model.
+        assert!(sent.starts_with("In this app"));
+        assert_eq!(outgoing("type David", false), "type David");
+    }
 
     #[test]
     fn initial_private_frame_waits_for_repaint_only() {
