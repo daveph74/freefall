@@ -33,7 +33,7 @@ LAUNCH
 chmod 755 "$prefix/bin/freefall-desktop"
 # The updated client sources, laid out as under clients/ (compat.OVERLAYS).
 mkdir -p "$app/capture-src/core/src" "$app/capture-src/linux/src"
-install -m644 ../core/src/runner.rs ../core/src/session.rs "$app/capture-src/core/src/"
+install -m644 ../core/src/runner.rs ../core/src/session.rs ../core/src/backend.rs ../core/src/fakes.rs "$app/capture-src/core/src/"
 install -m644 ../linux/src/input.rs ../linux/src/x11.rs ../linux/src/lib.rs "$app/capture-src/linux/src/"
 install -m644 app.py confirm.py compat.py client-sources.json net.py runtime.py voice.py panel.py shortcut.py "$app/"
 install -m644 freefall-desktop.desktop "$share/applications/"

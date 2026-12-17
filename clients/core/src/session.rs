@@ -628,6 +628,14 @@ impl<T: Transport> Client<T> {
         };
         if approved {
             self.reviewed = Some((pending.cmd_id.clone(), pending.summary.clone()));
+            // The dialog had the focus: give it back to the app, or the
+            // approved keys are refused as not in front.
+            if self.cfg.mode == Mode::Drive
+                && let Some(target) = self.binding()
+                && let Err(e) = self.b.input.bring_forward(target)
+            {
+                self.log.push(format!("bring forward failed: {e}"));
+            }
         }
         self.log.push(format!("confirm {approved}: desktop review"));
         self.send(

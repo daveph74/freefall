@@ -81,6 +81,14 @@ pub trait Input {
     fn let_go(&mut self) -> Result<Vec<String>, String> {
         self.release_all()
     }
+    /// Drive: put the target app in front again. The session calls it once
+    /// after the person approves a step in a dialog, which took the focus;
+    /// the window manager may hand it to another window when the dialog
+    /// closes, and keys would then be refused. Backends that post system
+    /// input and can raise a window override it.
+    fn bring_forward(&mut self, _target: TargetBinding) -> Result<(), String> {
+        Ok(())
+    }
 }
 
 /// Every OS seam a client needs, boxed so the session is OS-neutral.

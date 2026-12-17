@@ -1340,6 +1340,29 @@ mod desktop_review {
     }
 
     #[test]
+    fn an_approved_drive_step_brings_the_app_forward_again() {
+        // The dialog takes the focus; when it closes the window manager may
+        // hand it to another window, and keys would then be refused.
+        let mut r = review(Mode::Drive, APPROVE);
+        ask(&mut r, "k1", "c1", "type \"Drive test passed\"", 60.0);
+        assert_eq!(reply(&mut r, Duration::from_secs(5))["approved"], json!(true));
+        assert_eq!(*r.h.forwarded.borrow(), vec![APP]);
+
+        let mut b = review(Mode::Drive, CANCEL);
+        ask(&mut b, "k1", "c1", "type \"Drive test passed\"", 60.0);
+        assert_eq!(reply(&mut b, Duration::from_secs(5))["approved"], json!(false));
+        assert!(b.h.forwarded.borrow().is_empty(), "a refusal leaves the windows alone");
+
+        let mut t = review(Mode::Background, APPROVE);
+        ask(&mut t, "k1", "c1", "type #2 \"Lunch at one?\" (field)", 60.0);
+        assert_eq!(reply(&mut t, Duration::from_secs(5))["approved"], json!(true));
+        assert!(
+            t.h.forwarded.borrow().is_empty(),
+            "background never takes the foreground"
+        );
+    }
+
+    #[test]
     fn background_text_review_still_works() {
         let mut r = review(Mode::Background, APPROVE);
         ask(&mut r, "k1", "c1", "type #2 \"Lunch at one?\" (field)", 60.0);

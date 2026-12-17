@@ -108,6 +108,8 @@ pub struct FakeInput {
     /// Every release, with what it let go of.
     pub released: Rc<RefCell<Vec<Vec<String>>>>,
     pub fail_after: Rc<RefCell<Option<usize>>>,
+    /// Every `bring_forward`, with its target.
+    pub forwarded: Rc<RefCell<Vec<TargetBinding>>>,
 }
 
 impl Input for FakeInput {
@@ -150,6 +152,10 @@ impl Input for FakeInput {
         let ups = self.held.borrow().let_go_events();
         self.release_with(ups)
     }
+    fn bring_forward(&mut self, target: TargetBinding) -> Result<(), String> {
+        self.forwarded.borrow_mut().push(target);
+        Ok(())
+    }
 }
 
 impl FakeInput {
@@ -184,6 +190,7 @@ pub struct FakeHandles {
     pub held: Rc<RefCell<Held>>,
     pub released: Rc<RefCell<Vec<Vec<String>>>>,
     pub fail_after: Rc<RefCell<Option<usize>>>,
+    pub forwarded: Rc<RefCell<Vec<TargetBinding>>>,
     pub alive: Rc<RefCell<HashMap<u32, u64>>>,
 }
 
@@ -212,6 +219,7 @@ pub fn backends(target: Option<TargetBinding>) -> (Backends, FakeHandles) {
         held: input.held.clone(),
         released: input.released.clone(),
         fail_after: input.fail_after.clone(),
+        forwarded: input.forwarded.clone(),
         alive: probe.alive.clone(),
     };
     (

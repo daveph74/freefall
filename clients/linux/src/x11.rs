@@ -901,6 +901,9 @@ impl Input for XTestInput {
         self.x.conn.sync().map_err(e)?;
         names
     }
+    fn bring_forward(&mut self, target: TargetBinding) -> Result<(), String> {
+        self.x.activate(target)
+    }
 }
 
 // ------------------------------------------------------------------ monitor

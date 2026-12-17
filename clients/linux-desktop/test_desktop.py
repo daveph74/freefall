@@ -319,6 +319,7 @@ class Runtime(unittest.TestCase):
 
     def test_overlay_puts_each_updated_file_at_its_path(self):
         self.assertEqual(set(compat.OVERLAYS), {"core/src/session.rs", "core/src/runner.rs",
+                                                "core/src/backend.rs", "core/src/fakes.rs",
                                                 "linux/src/input.rs", "linux/src/x11.rs", "linux/src/lib.rs"})
         clients = Path(compat.__file__).resolve().parent.parent
         with tempfile.TemporaryDirectory() as tmp:
