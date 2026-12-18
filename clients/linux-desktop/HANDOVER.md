@@ -49,6 +49,40 @@ Drive lets Freefall use the mouse and keyboard in **one app the person allows**.
 
 `make ci` on this machine: lint, schema and Rust pass (the panel's Python was reformatted with ruff and its lint errors fixed; the pushed branch already failed lint before tonight). The Python step had 28 failures out of 5,073 tests, all in the brain's Codex and account tests, which this branch does not change. They pass with `umask 022`: this account's umask is 002, so the test folders are group-writable and the engine rightly refuses a `codex` found there. Run `(umask 022; make ci)` here. The leak check reports `C:\Users\me\new.txt` in `tests/test_windows_policy.py`, an upstream file unchanged since 0.3.0.
 
+## Fresh review · 18 December 2026
+
+### Assessment
+
+The Linux branch is a meaningful product layer rather than a thin repackaging of upstream. The strongest parts are the narrow trust boundary around one chosen application, fail-closed confirmation handling, focus and process identity checks immediately before input, explicit takeover and stop behaviour, and the decision to keep Drive on X11 until the same guarantees can be proved on Wayland. The tests cover important refusal paths as well as successful actions.
+
+The branch should remain separate from `main` for now. It has good automated and nested-display coverage, but the remaining physical and browser checks exercise behaviour that simulation cannot prove.
+
+### Before the next live test
+
+1. Update the fork's `main` from `walidboulanouar/freefall` first. Upstream is three commits ahead of the fork's current 0.3.0 base. The important Linux-relevant change stops a task after three consecutive turns in which every planned line is refused, instead of exhausting `max_turns` while doing nothing. The other upstream commits are CI and public documentation cleanup.
+2. Merge the updated `main` into `linux-desktop`; do not merge `linux-desktop` back into `main` yet.
+3. Rerun the branch checks after the merge: `cargo test --workspace`, `cargo clippy --workspace --all-targets -- -D warnings`, `python3 -B -m unittest test_desktop`, the nested X11 e2e, and `(umask 022; make ci)` on this machine.
+4. Install package 0.1.10 and confirm the active X11 client is r7 before physical testing.
+
+### Remaining release gates
+
+- In a disposable Xed document, verify that pressing Esc twice during a multi-step Drive task stops it and that moving the physical mouse is detected as user takeover.
+- Use a local Chrome practice page with To, Subject, Body and Send. Confirm that accessibility exposes the controls, Cancel sends nothing, and Send cannot run without the exact one-step approval.
+- Test Outlook in Chrome only after the local page succeeds. Address the draft to the user, stop at the approval dialog, and never send a real message as part of the test.
+- Decide whether repeated confirmation for To, Subject and Body is acceptable. If it is too intrusive, pass reliable focused-field information to the engine; do not weaken the safety gate globally.
+- Record what was verified on physical hardware separately from simulated, nested-display and unit-test results.
+
+### Review concerns
+
+- The branch carries a substantial overlay over a moving upstream core. Keep the overlay manifest, checksums and launcher revision mechanically consistent whenever upstream is merged.
+- The current `make ci` exceptions are explained, but they must not become a blanket reason to ignore new failures. Compare failures with the pre-merge baseline and investigate any changed set.
+- Focus can still be lost partway through typing, leaving partial content. Stopping is the correct safe behaviour, but Activity must state clearly that the action may be incomplete.
+- Chrome popups, menus and autocomplete windows may not share the ownership shape used by Xed. Treat refusal as correct until ownership can be established safely.
+
+### Recommendation
+
+Proceed with the upstream-to-main and main-to-`linux-desktop` merge, then perform the physical Xed checks. If those pass, move to the local Chrome practice page. Keep the branch in preview status until the Chrome and Outlook draft flows pass without broadening app scope or bypassing confirmation.
+
 ## Earlier sessions
 
 ### Second machine (Mint 21.1, X11, glibc 2.35), evening of 17 December
