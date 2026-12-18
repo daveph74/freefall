@@ -189,16 +189,16 @@ fn a_refused_first_capture_leaves_a_line() {
     .collect();
     let a = freefall_client_core::runner::parse_args(&args).unwrap();
     // backends(None): the bound app has no window, so the plan refuses.
-    // The task itself may time out; its lines are printed either way.
+    // The run stops there with an error the client prints, and sends no task.
     let mut out = Vec::new();
-    let _ = freefall_client_core::runner::run_with_output(
+    let r = freefall_client_core::runner::run_with_output(
         "freefall-test/0.1",
         &a,
         fakes::backends(None).0,
         freefall_client_core::runner::RunHooks::fake(),
         |l| out.push(l),
     );
-    assert!(out.iter().any(|l| l == "first capture sent no frame"), "{out:?}");
+    assert_eq!(r, Err("first capture sent no frame".to_string()), "{out:?}");
     assert!(out.iter().any(|l| l == "capture: no frame: NoTargetWindow"), "{out:?}");
 }
 

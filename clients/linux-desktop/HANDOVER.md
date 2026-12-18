@@ -78,11 +78,11 @@ Checks on the merged branch, on the first machine (Mint, X11, account umask 002;
 | Nested X11 e2e, with and without metacity | pass with `FREEFALL_E2E_NO_AX_ACTIONS=1`; without it the GTK fixture aborts in at-spi2-atk, the Mint 21 crash noted above |
 | `make ci` lint, schema | pass (mypy reports 134, not a gate) |
 | `make ci` Python | pass: 5,031 passed, 49 skipped, coverage 89.4% |
-| `make ci` Rust | **one failure:** `brain_e2e::a_refused_first_capture_leaves_a_line` |
+| `make ci` Rust | one failure, `brain_e2e::a_refused_first_capture_leaves_a_line`, since fixed: all 10 brain tests pass |
 | `make ci` security | pass apart from the leak check, which flagged the path on line 50 of this file (now reworded) |
 
 - **Python for `make ci`.** Build `.venv` and `.tools/venv` on a real Python 3.11 or later. Here neither `uv` nor a 3.11 release is installed, so the Makefile's fallback built them on 3.10 (pins unresolvable). On 3.11.0rc1, pytest crashed in the interpreter (`SystemError: AST constructor recursion depth mismatch`) and two gate tests failed, among them encoded PowerShell being allowed. Both pass on 3.12. These runs used the Python 3.12 bundled with the installed engine (`~/.local/share/freefall-desktop/engine-0.3.0/python/bin/python3.12`, given to the tools as `PYTHON=`). The installed app's brain runs on that 3.12, not on the system rc.
-- **The Rust failure predates the merge.** It fails the same way on 8e07acb. The test expects the printed line "first capture sent no frame". This branch's `runner.rs` now returns that text as the run's error instead, and the test discards the error. The earlier note that Rust passes did not include this test, which needs the real brain (`FREEFALL_PYTHON`, set by `make ci`). Fix the test to check the returned error, or print the line before returning.
+- **The Rust failure predated the merge, and the test is now fixed.** It failed the same way on 8e07acb. This branch's `runner.rs` stops a run whose first capture sends no frame and returns "first capture sent no frame" as its error, which the client prints before exiting with status 2. The test still looked for a printed line and discarded the error. It now checks the returned error and the `capture: no frame: NoTargetWindow` line. The earlier note that Rust passes did not include this test, which needs the real brain (`FREEFALL_PYTHON`, set by `make ci`). `client-sources.json` keeps upstream's hash for this file: it checks the upstream 8fc22dd download, and the installer runs only `--lib` tests.
 - **Not done here.** Step 4 and the release gates below. This machine has package 0.1.3 and clients up to r3 installed. 0.1.10 and r7 are on the machine described at the top of this file.
 
 ### Remaining release gates
