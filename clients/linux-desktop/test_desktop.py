@@ -81,7 +81,17 @@ class Runtime(unittest.TestCase):
             self.assertIn("--drive-consent", args)
             self.assertEqual((env["FREEFALL_MAX_SECONDS"], env["FREEFALL_DESKTOP_REVIEW"]), ("300", "1"))
             self.assertEqual(rt.deadline_for(args), 390)
-            for bad in (dict(consent=False), dict(target=""), dict(provider="fake:demo")):
+            self.assertEqual(env["FREEFALL_CONFIRMATIONS"], "true", "risky steps ask by default")
+            _, env = rt.request("Email Fred", "chatgpt:", "drive", "google-chrome", consent=True, ask_steps=False)
+            self.assertEqual(env["FREEFALL_CONFIRMATIONS"], "false", "Allow everything")
+            for bad in (
+                dict(consent=False),
+                dict(consent=False, ask_steps=False),
+                dict(target=""),
+                dict(provider="fake:demo"),
+                dict(mode="background", ask_steps=False),
+                dict(mode="dry-run", ask_steps=False),
+            ):
                 call = dict(text="Email Fred", provider="chatgpt:", mode="drive", target="google-chrome", consent=True)
                 call.update(bad)
                 with self.assertRaises(ValueError, msg=str(bad)):
@@ -621,16 +631,16 @@ class Panel(unittest.TestCase):
             with self.assertRaises(ValueError):
                 self.review(**bad)
 
-    def drive(self, target, answer=True):
+    def drive(self, target, answer="ask"):
         w = self.w
         asked, started = [], []
 
-        def ask(parent, title, body, yes):
-            asked.append((title, body, yes))
+        def ask_drive(parent, app_name, model):
+            asked.append((app_name, app.drive_notice(app_name, model)))
             return answer
 
         with (
-            patch.object(app, "ask", ask),
+            patch.object(app, "ask_drive", ask_drive),
             patch.object(rt, "ENGINE", Path(app.__file__)),
             patch.object(compat, "needed", return_value=False),
             patch.object(compat, "wayland", return_value=False),
@@ -648,10 +658,9 @@ class Panel(unittest.TestCase):
         self.assertEqual(w.mode.currentText(), "Drive")
         asked, started = self.drive("xed")
         self.assertEqual(len(asked), 1)
-        title, body, yes = asked[0]
-        self.assertIn("mouse and keyboard", title)
-        self.assertEqual(yes, "Allow for xed")
-        for words in ("Esc twice", "move the mouse", "ask you first"):
+        name, body = asked[0]
+        self.assertEqual(name, "xed")
+        for words in ("Esc twice", "move the mouse", "ask you first", "Allow everything in xed", "still asks"):
             self.assertIn(words, body)
         self.assertEqual(started[0][3], "drive")
         asked, started = self.drive("xed")
@@ -660,7 +669,7 @@ class Panel(unittest.TestCase):
         self.assertEqual(len(asked), 1, "another app asks")
         asked, _ = self.drive("xed")
         self.assertEqual(len(asked), 1, "choosing another app ended the first consent")
-        asked, started = self.drive("mousepad", answer=False)
+        asked, started = self.drive("mousepad", answer=None)
         self.assertEqual(started, [], "cancel starts nothing")
         asked, _ = self.drive("mousepad")
         self.assertEqual(len(asked), 1)
@@ -668,6 +677,30 @@ class Panel(unittest.TestCase):
         saved = Path(w.prefs.fileName()).read_text().lower()
         self.assertNotIn("drive", saved)
         self.assertNotIn("consent", saved)
+
+    def test_drive_allow_everything_turns_step_questions_off_for_that_app_only(self):
+        w = self.w
+        w.provider.setCurrentText("ChatGPT · Codex")
+        w.mode.setCurrentIndex(2)
+        envs = []
+        real = rt.request
+
+        def request(*a, **k):
+            args, env = real(*a, **k)
+            envs.append(env["FREEFALL_CONFIRMATIONS"])
+            return args, env
+
+        with patch.object(rt, "request", request):
+            self.drive("xed", answer="all")
+            self.assertEqual(envs[-1], "false")
+            asked, _ = self.drive("xed")
+            self.assertEqual((len(asked), envs[-1]), (0, "false"), "asked once, kept for xed")
+            asked, _ = self.drive("gedit")
+            self.assertEqual((len(asked), envs[-1]), (1, "true"), "another app asks again, steps ask")
+            asked, _ = self.drive("xed")
+            self.assertEqual((len(asked), envs[-1]), (1, "true"), "back to xed: asks again, Allow for xed")
+        w.save()
+        self.assertNotIn("drive", Path(w.prefs.fileName()).read_text().lower())
 
     def test_drive_activity(self):
         w = self.w

@@ -48,11 +48,31 @@ def drive_notice(target, model):
     return (
         f"App: {target}\nModel: {model}\n\n"
         "The model sees this app's window. Clicks, scrolling, typing and shortcuts go to this app only, "
-        "and stop if another window comes in front.\n"
-        "Sending, deleting, paying and closing windows ask you first, every time.\n\n"
+        "and stop if another window comes in front.\n\n"
+        f"Allow for {target}: sending, deleting, paying and closing windows ask you first, every time.\n"
+        f"Allow everything in {target}: no step asks you first, not even sending, deleting or paying. "
+        "Closing or quitting the app still asks, and steps the safety rules block are still refused.\n\n"
         "Stop: press Esc twice.\nTake over: move the mouse or press a key.\n\n"
         "This lasts until Freefall closes or you choose another app."
     )
+
+
+def ask_drive(parent, target, model):
+    """Drive consent for one app: None (cancelled), "ask" (risky steps ask
+    first) or "all" (no step asks). Cancel is the default and Escape."""
+    box = QMessageBox(parent)
+    box.setWindowTitle("Freefall Desktop")
+    box.setTextFormat(Qt.PlainText)
+    box.setText("Let Freefall use your mouse and keyboard?")
+    box.setInformativeText(drive_notice(target, model))
+    each = box.addButton("Allow for " + target, QMessageBox.AcceptRole)
+    every = box.addButton("Allow everything in " + target, QMessageBox.AcceptRole)
+    cancel = box.addButton("Cancel", QMessageBox.RejectRole)
+    box.setDefaultButton(cancel)
+    box.setEscapeButton(cancel)
+    box.exec_()
+    clicked = box.clickedButton()
+    return "ask" if clicked == each else "all" if clicked == every else None
 
 
 class Desktop(Floating):
@@ -67,8 +87,10 @@ class Desktop(Floating):
         self.event_received.connect(self.receive)
         self.log = []
         self.compact = False
-        # The app Drive is allowed for: this run of the panel only, never saved.
+        # The app Drive is allowed for, and whether its risky steps ask first
+        # ("ask") or not ("all"): this run of the panel only, never saved.
         self.drive_ok = None
+        self.drive_steps = "ask"
         self.pages = QStackedWidget()
         column(self.frame, 18).addWidget(self.pages)
         self.home = self.page()
@@ -525,16 +547,21 @@ class Desktop(Floating):
                 self.status("Check request", str(e))
                 return
             self.expand()
-            if not ask(
-                self,
-                "Let Freefall use your mouse and keyboard?",
-                drive_notice(target, self.spec()),
-                "Allow for " + target,
-            ):
+            steps = ask_drive(self, target, self.spec())
+            if steps is None:
                 return
-            self.drive_ok = target
+            self.drive_ok, self.drive_steps = target, steps
+        allowed = self.drive_ok == target
         try:
-            args, env = rt.request(text, self.spec(), mode, target, self.key.text(), consent=self.drive_ok == target)
+            args, env = rt.request(
+                text,
+                self.spec(),
+                mode,
+                target,
+                self.key.text(),
+                consent=allowed,
+                ask_steps=not (mode == "drive" and allowed and self.drive_steps == "all"),
+            )
         except ValueError as e:
             self.status("Check request", str(e))
             return

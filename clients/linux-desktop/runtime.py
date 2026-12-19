@@ -52,7 +52,10 @@ def deadline_for(args):
     return 390 if mode == "drive" else 210
 
 
-def request(text, provider, mode, target, key="", consent=False):
+def request(text, provider, mode, target, key="", consent=False, ask_steps=True):
+    """`ask_steps=False`: the person chose Allow everything for this Drive
+    app, so the engine runs with confirmations off (its deny rules, and the
+    question before closing or quitting, still apply)."""
     text, target = text.strip(), target.strip()
     if not text or len(text) > 2000:
         raise ValueError("Enter a command of 1–2,000 characters.")
@@ -73,6 +76,8 @@ def request(text, provider, mode, target, key="", consent=False):
         raise ValueError("Drive needs an X11 session. Choose X11 at login.")
     if drive and not consent:
         raise ValueError("Allow Drive for this app first.")
+    if not ask_steps and not drive:
+        raise ValueError("Only Drive can run without asking before steps.")
     seconds = DRIVE_SECONDS if drive else 120
     args = [str(ENGINE), "--mode", mode, "--seconds", str(seconds), "--text", text]
     if demo:
@@ -89,7 +94,7 @@ def request(text, provider, mode, target, key="", consent=False):
         FREEFALL_PROVIDER=provider,
         FREEFALL_DECIDER="local",
         FREEFALL_POINTER="off",
-        FREEFALL_CONFIRMATIONS="true",
+        FREEFALL_CONFIRMATIONS="true" if ask_steps else "false",
         PYTHONUNBUFFERED="1",
     )
     if target and not demo and not compat.wayland():
