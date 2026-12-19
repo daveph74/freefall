@@ -6,7 +6,7 @@ A floating push-to-talk panel for the standard Freefall 0.3.0 Linux engine. This
 
 ## Upgrading from 0.1.0 through 0.1.8
 
-Version 0.1.11 adds **Allow everything** to Drive's consent screen: one approval for an app, then no step asks first until Freefall closes or you choose another app. It changes only the panel; the r7 client stays.
+Version 0.1.12 asks once per app in Drive, with no question at each step: **Always allow** (saved, removable in Settings) or **Allow until Freefall closes**. **Ask before sending** keeps the step dialog. It changes only the panel; the r7 client stays.
 
 Version 0.1.10 fixes Drive in apps such as Xed: a press on a listed control is now a mouse click in its middle, through the same app-only checks, instead of an accessibility action that some GTK controls lack (and that can crash GTK apps on Mint 21). Select **Update X11 client** once after upgrading; it builds the r7 client.
 
@@ -46,12 +46,16 @@ This preview applies only to engine confirmation requests in verified private se
 
 ## Drive (X11)
 
-**Drive** lets the model use the mouse and keyboard in one app that is already open: clicks, scrolling, typing and shortcuts. Choose **Drive**, enter the app name and your request. The first time for an app, Freefall asks you to allow it, and says how to stop. That lasts until Freefall closes or you choose another app; it is never saved.
+**Drive** lets the model use the mouse and keyboard in one app that is already open: clicks, scrolling, typing and shortcuts. Choose **Drive**, enter the app name and your request. The first time for an app, Freefall asks you to allow it, and says how to stop:
+
+- **Always allow <app>**: Freefall works in it without asking, now and after a restart. **Settings → Forget allowed apps** removes it.
+- **Allow until Freefall closes**: the same, for this session only.
+- **Ask before sending**: for this session, with a dialog before each send, delete, payment or close.
 
 - Input goes to that app only. A click outside its window, or on a window over it, is refused, and typing stops if another window comes in front.
 - Freefall only clicks controls the app names through accessibility, so the engine can recognise a Send or Delete button.
-- With **Allow for** the app, sending, deleting, paying and closing windows open a dialog with the exact step. **Allow once** runs that one step; **Cancel**, Escape or waiting denies it.
-- With **Allow everything in** the app, no step asks first, including sending, deleting and paying: the engine runs with confirmations off. Closing or quitting the app still asks, and steps the safety rules block are still refused. Choose it only for an app and a request you trust.
+- With **Always allow** or **Allow until Freefall closes**, no step asks first, including sending, deleting and paying: the engine runs with confirmations off. Closing or quitting the app still asks, and steps the safety rules block are still refused.
+- With **Ask before sending**, sending, deleting, paying and closing windows open a dialog with the exact step. **Allow once** runs that one step; **Cancel**, Escape or waiting denies it.
 - Press Esc twice to stop. Moving the mouse or pressing a key while it works takes over and stops the current steps.
 - Drive needs an X11 session. It cannot open or switch apps yet.
 
@@ -60,7 +64,7 @@ This preview applies only to engine confirmation requests in verified private se
 Open the Debian package with your package installer or run the following from the download directory.
 
 ```sh
-sudo apt install ./freefall-desktop_0.1.11_amd64.deb
+sudo apt install ./freefall-desktop_0.1.12_amd64.deb
 ```
 
 Launch **Freefall Desktop** from the application menu as your normal user.

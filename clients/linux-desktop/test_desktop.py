@@ -651,37 +651,8 @@ class Panel(unittest.TestCase):
             w.submit()
         return asked, started
 
-    def test_drive_asks_once_per_app(self):
-        w = self.w
-        w.provider.setCurrentText("ChatGPT · Codex")
-        w.mode.setCurrentIndex(2)
-        self.assertEqual(w.mode.currentText(), "Drive")
-        asked, started = self.drive("xed")
-        self.assertEqual(len(asked), 1)
-        name, body = asked[0]
-        self.assertEqual(name, "xed")
-        for words in ("Esc twice", "move the mouse", "ask you first", "Allow everything in xed", "still asks"):
-            self.assertIn(words, body)
-        self.assertEqual(started[0][3], "drive")
-        asked, started = self.drive("xed")
-        self.assertEqual((len(asked), len(started)), (0, 1), "no dialog once allowed")
-        asked, _ = self.drive("gedit")
-        self.assertEqual(len(asked), 1, "another app asks")
-        asked, _ = self.drive("xed")
-        self.assertEqual(len(asked), 1, "choosing another app ended the first consent")
-        asked, started = self.drive("mousepad", answer=None)
-        self.assertEqual(started, [], "cancel starts nothing")
-        asked, _ = self.drive("mousepad")
-        self.assertEqual(len(asked), 1)
-        w.save()
-        saved = Path(w.prefs.fileName()).read_text().lower()
-        self.assertNotIn("drive", saved)
-        self.assertNotIn("consent", saved)
-
-    def test_drive_allow_everything_turns_step_questions_off_for_that_app_only(self):
-        w = self.w
-        w.provider.setCurrentText("ChatGPT · Codex")
-        w.mode.setCurrentIndex(2)
+    def drive_envs(self, target, answer="ask"):
+        """Run drive() and return (asked, the FREEFALL_CONFIRMATIONS it ran with or None)."""
         envs = []
         real = rt.request
 
@@ -691,16 +662,69 @@ class Panel(unittest.TestCase):
             return args, env
 
         with patch.object(rt, "request", request):
-            self.drive("xed", answer="all")
-            self.assertEqual(envs[-1], "false")
-            asked, _ = self.drive("xed")
-            self.assertEqual((len(asked), envs[-1]), (0, "false"), "asked once, kept for xed")
-            asked, _ = self.drive("gedit")
-            self.assertEqual((len(asked), envs[-1]), (1, "true"), "another app asks again, steps ask")
-            asked, _ = self.drive("xed")
-            self.assertEqual((len(asked), envs[-1]), (1, "true"), "back to xed: asks again, Allow for xed")
+            asked, started = self.drive(target, answer)
+        return len(asked), (envs[-1] if started else None)
+
+    def use_drive(self):
+        w = self.w
+        w.provider.setCurrentText("ChatGPT · Codex")
+        w.mode.setCurrentIndex(2)
+        self.assertEqual(w.mode.currentText(), "Drive")
+        return w
+
+    def test_drive_asks_once_per_app(self):
+        w = self.use_drive()
+        asked, started = self.drive("xed")
+        self.assertEqual(len(asked), 1)
+        name, body = asked[0]
+        self.assertEqual(name, "xed")
+        for words in ("Esc twice", "move the mouse", "ask you first", "Always allow xed", "until Freefall closes"):
+            self.assertIn(words, body)
+        self.assertEqual(started[0][3], "drive")
+        asked, started = self.drive("xed")
+        self.assertEqual((len(asked), len(started)), (0, 1), "no dialog once allowed")
+        asked, _ = self.drive("gedit")
+        self.assertEqual(len(asked), 1, "another app asks")
+        asked, _ = self.drive("xed")
+        self.assertEqual(len(asked), 0, "xed stays allowed for the session")
+        asked, started = self.drive("mousepad", answer=None)
+        self.assertEqual(started, [], "cancel starts nothing")
+        asked, _ = self.drive("mousepad")
+        self.assertEqual(len(asked), 1)
         w.save()
-        self.assertNotIn("drive", Path(w.prefs.fileName()).read_text().lower())
+        saved = Path(w.prefs.fileName()).read_text().lower()
+        self.assertNotIn("drive", saved, "session choices are never saved")
+        self.assertNotIn("consent", saved)
+
+    def test_drive_choices_set_step_questions_and_what_is_saved(self):
+        w = self.use_drive()
+        self.assertEqual(self.drive_envs("xed", "ask"), (1, "true"), "Ask before sending")
+        self.assertEqual(self.drive_envs("gedit", "session"), (1, "false"), "until Freefall closes")
+        self.assertEqual(self.drive_envs("gedit"), (0, "false"))
+        self.assertEqual(self.drive_envs("mousepad", "always"), (1, "false"), "always")
+        self.assertEqual(self.drive_envs("mousepad"), (0, "false"))
+        self.assertEqual(app.drive_apps(w.prefs), {"mousepad": "all"}, "only Always is saved")
+        self.assertIn("mousepad", w.drive_list.text())
+        # A new panel (Freefall reopened) keeps Always and forgets the session.
+        again = app.Desktop(w.prefs)
+        self.addCleanup(again.deleteLater)
+        self.w = again
+        self.use_drive()
+        self.assertEqual(self.drive_envs("mousepad"), (0, "false"), "always: no dialog after a restart")
+        self.assertEqual(self.drive_envs("gedit", None), (1, None), "session choice is gone")
+        self.assertTrue(again.forget.isEnabled())
+        again.forget_drive_apps()
+        self.assertEqual(app.drive_apps(again.prefs), {})
+        self.assertFalse(again.forget.isEnabled())
+        self.assertEqual(self.drive_envs("mousepad", None), (1, None), "forgotten: asks again")
+
+    def test_saved_drive_apps_are_checked(self):
+        cfg = self.w.prefs
+        for bad in ("not json", "[]", '{"xed": "ask"}', '{"": "all"}', '{" xed": "all"}', '{"x": 1}'):
+            cfg.setValue("drive-apps", bad)
+            self.assertEqual(app.drive_apps(cfg), {}, bad)
+        cfg.setValue("drive-apps", '{"xed": "all", "bad": "ask"}')
+        self.assertEqual(app.drive_apps(cfg), {"xed": "all"})
 
     def test_drive_activity(self):
         w = self.w

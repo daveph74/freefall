@@ -107,28 +107,31 @@ Checks on the merged tree, same machine and same Python 3.12 as above:
 
 The Rust toolchain (1.98.1, from the checksum-checked rustup-init in `compat.py`) was installed in a temporary folder that is cleared between days; reinstall it the same way before the next run.
 
-### Allow everything · 19 December 2026 (0.1.11)
+### Drive asks once per app · 19 December 2026 (0.1.11, 0.1.12)
 
 **What the person saw.** On this machine, with 0.1.10 and r7, Drive in Xed with "Click at the end of the text, then press Enter 20 times, one at a time" asked before every Enter: `press return (the focused element is field, where Return may send)`. The Linux client reports Xed's text view (AT-SPI `text`) as `field`, and the engine treats Return in any text input as a possible send. Its exemption for Return in an editor's text area applies only on macOS, to bundle ids in `EDITOR_APPS` (`gate.py`, `self.platform == "macos"`), in the installed engine and in upstream. A client-side role change to dodge that would weaken the gate, so it was not made. The narrow fix is upstream: an editor list for Linux.
 
-**What was added.** The person asked to approve an app once. Drive's consent screen now has two buttons:
+**What was added.** The person asked to approve an app once: asking at each step is slower than doing it by hand, which defeats the point of Freefall. 0.1.11 added "Allow everything" for one panel session; the person then asked for a per-session or always choice. 0.1.12 replaces it. The first Drive request for an app opens one dialog:
 
-- **Allow for <app>**: as before. Risky steps open the step dialog.
-- **Allow everything in <app>**: the panel runs that app's Drive requests with `FREEFALL_CONFIRMATIONS=false`. The engine's own setting turns every `confirm` into `allow`, except quit and close shortcuts, which still ask. Deny rules still refuse, and every client check stays (app-only input, front window, Esc twice, takeover).
+- **Always allow <app>**: saved in the panel's settings (`drive-apps`, app -> `all`). No step asks, now or after a restart. **Settings → Forget allowed apps** clears it.
+- **Allow until Freefall closes**: the same, kept in memory for this panel session.
+- **Ask before sending**: this session, with the step dialog for risky steps, as before.
 
-Cancel is the default and Escape. The choice lasts until the panel closes or another app is chosen, and is never saved; choosing another app and back asks again. Only Drive with consent can turn questions off (`runtime.request` refuses `ask_steps=False` otherwise). The installed engine was checked to read `FREEFALL_CONFIRMATIONS` (true and false). The client sends no `confirmations` of its own in `session.create`, and only the review helper gets a cleared environment, so the setting reaches the brain. Only the panel changed (`app.py`, `runtime.py`), so r7 stays and no client update is needed. Package 0.1.11.
+No step asks means the panel runs that app's Drive requests with `FREEFALL_CONFIRMATIONS=false`. The engine's own setting turns every `confirm` into `allow`, except quit and close shortcuts, which still ask. Deny rules still refuse, and every client check stays (app-only input, front window, Esc twice, takeover). Cancel is the default and Escape. Only Drive with consent can turn questions off (`runtime.request` refuses `ask_steps=False` otherwise); only "always" is saved, and a saved list that does not read as app -> `all` counts as nothing allowed. The installed engine was checked to read `FREEFALL_CONFIRMATIONS` (true and false). The client sends no `confirmations` of its own in `session.create`, and only the review helper gets a cleared environment, so the setting reaches the brain. Only the panel changed (`app.py`, `runtime.py`), so r7 stays and no client update is needed.
 
-**Risk.** With Allow everything, Send in Outlook runs without a dialog. The Outlook gate below must use **Allow for**, not Allow everything, so it stops at the approval dialog.
+This reverses the earlier decision that Drive consent is never saved; the person chose it. Voice auto-run now also runs in any allowed app, saved or for the session.
 
-**Checks.** `test_desktop` passes (48 tests, with a new test that Allow everything applies to one app only). The real consent dialog was driven offscreen: three buttons, Cancel the default, each button returns the right choice. ruff check and format pass.
+**Risk.** With either Allow choice, Send in Outlook runs without a dialog. The Outlook gate below must use **Ask before sending**, so it stops at the approval dialog. Do not choose Always allow for a browser used for mail unless sending without a dialog is wanted.
 
-**Physical test, updated.** Use a request without Return: paste about 40 lines into a disposable Xed document and ask "Press the Down arrow 20 times, one at a time" (arrow keys are on the gate's safe list, so they never ask). Or use Allow everything for Xed and the original Enter request.
+**Checks.** `test_desktop` passes (49 tests: the three choices, what is saved, a reopened panel keeping Always and forgetting the session, Forget, and rejected saved lists). The real consent dialog was driven offscreen: four buttons, Cancel the default, each button returns its choice. ruff check and format pass.
+
+**Physical test, updated.** Use a request without Return: paste about 40 lines into a disposable Xed document and ask "Press the Down arrow 20 times, one at a time" (arrow keys are on the gate's safe list, so they never ask). Or choose Allow until Freefall closes for Xed and use the original Enter request.
 
 ### Remaining release gates
 
 - In a disposable Xed document, verify that pressing Esc twice during a multi-step Drive task stops it and that moving the physical mouse is detected as user takeover.
 - Use a local Chrome practice page with To, Subject, Body and Send. Confirm that accessibility exposes the controls, Cancel sends nothing, and Send cannot run without the exact one-step approval.
-- Test Outlook in Chrome only after the local page succeeds. Address the draft to the user, stop at the approval dialog, and never send a real message as part of the test. Choose **Allow for** Chrome, never **Allow everything**, for this test.
+- Test Outlook in Chrome only after the local page succeeds. Address the draft to the user, stop at the approval dialog, and never send a real message as part of the test. Choose **Ask before sending** for Chrome in this test, never an Allow choice.
 - Decide whether repeated confirmation for To, Subject and Body is acceptable. If it is too intrusive, pass reliable focused-field information to the engine; do not weaken the safety gate globally.
 - Record what was verified on physical hardware separately from simulated, nested-display and unit-test results.
 

@@ -1,6 +1,7 @@
 #!/usr/bin/python3
 # SPDX-License-Identifier: GPL-3.0-only
 import array
+import json
 import math
 import sys
 import threading
@@ -44,35 +45,56 @@ def ask(parent, title, body, yes):
 MODES = ("dry-run", "background", "drive")
 
 
+def drive_apps(prefs):
+    """The saved Drive apps. Anything unreadable counts as none allowed."""
+    try:
+        saved = json.loads(prefs.value("drive-apps", "{}") or "{}")
+    except (TypeError, ValueError):
+        return {}
+    if not isinstance(saved, dict):
+        return {}
+    return {
+        app: how
+        for app, how in saved.items()
+        if isinstance(app, str) and app.strip() == app and 0 < len(app) <= 128 and how == "all"
+    }
+
+
 def drive_notice(target, model):
     return (
         f"App: {target}\nModel: {model}\n\n"
         "The model sees this app's window. Clicks, scrolling, typing and shortcuts go to this app only, "
         "and stop if another window comes in front.\n\n"
-        f"Allow for {target}: sending, deleting, paying and closing windows ask you first, every time.\n"
-        f"Allow everything in {target}: no step asks you first, not even sending, deleting or paying. "
-        "Closing or quitting the app still asks, and steps the safety rules block are still refused.\n\n"
-        "Stop: press Esc twice.\nTake over: move the mouse or press a key.\n\n"
-        "This lasts until Freefall closes or you choose another app."
+        f"Always allow {target}: Freefall works in it without asking, now and every time, "
+        "including sending, deleting and paying. Remove it in Settings.\n"
+        "Allow until Freefall closes: the same, for this session only.\n"
+        "Ask before sending: for this session; sending, deleting, paying and closing windows "
+        "ask you first, every time.\n\n"
+        "Closing or quitting the app always asks, and steps the safety rules block are always refused.\n\n"
+        "Stop: press Esc twice.\nTake over: move the mouse or press a key."
     )
 
 
 def ask_drive(parent, target, model):
-    """Drive consent for one app: None (cancelled), "ask" (risky steps ask
-    first) or "all" (no step asks). Cancel is the default and Escape."""
+    """Drive consent for one app: None (cancelled), "always" (no step asks,
+    saved), "session" (no step asks, until the panel closes) or "ask" (risky
+    steps ask first, until the panel closes). Cancel is the default and
+    Escape."""
     box = QMessageBox(parent)
     box.setWindowTitle("Freefall Desktop")
     box.setTextFormat(Qt.PlainText)
-    box.setText("Let Freefall use your mouse and keyboard?")
+    box.setText(f"Let Freefall use {target}?")
     box.setInformativeText(drive_notice(target, model))
-    each = box.addButton("Allow for " + target, QMessageBox.AcceptRole)
-    every = box.addButton("Allow everything in " + target, QMessageBox.AcceptRole)
+    choices = {
+        box.addButton("Always allow " + target, QMessageBox.AcceptRole): "always",
+        box.addButton("Allow until Freefall closes", QMessageBox.AcceptRole): "session",
+        box.addButton("Ask before sending", QMessageBox.AcceptRole): "ask",
+    }
     cancel = box.addButton("Cancel", QMessageBox.RejectRole)
     box.setDefaultButton(cancel)
     box.setEscapeButton(cancel)
     box.exec_()
-    clicked = box.clickedButton()
-    return "ask" if clicked == each else "all" if clicked == every else None
+    return choices.get(box.clickedButton())
 
 
 class Desktop(Floating):
@@ -87,10 +109,11 @@ class Desktop(Floating):
         self.event_received.connect(self.receive)
         self.log = []
         self.compact = False
-        # The app Drive is allowed for, and whether its risky steps ask first
-        # ("ask") or not ("all"): this run of the panel only, never saved.
-        self.drive_ok = None
-        self.drive_steps = "ask"
+        # The apps Drive is allowed in, saved: app -> "all" (no step asks)
+        # or "ask" (risky steps ask first). Forget them in Settings.
+        self.drive_apps = drive_apps(prefs)
+        # This session only, never saved: app -> "all" or "ask".
+        self.drive_session = {}
         self.pages = QStackedWidget()
         column(self.frame, 18).addWidget(self.pages)
         self.home = self.page()
@@ -212,6 +235,13 @@ class Desktop(Floating):
         self.keyinfo = label("")
         self.keyinfo.setWordWrap(True)
         s.addWidget(self.keyinfo)
+        s.addWidget(label("DRIVE", "caption"))
+        self.drive_list = label("")
+        self.drive_list.setWordWrap(True)
+        s.addWidget(self.drive_list)
+        self.forget = button("Forget allowed apps", self.forget_drive_apps)
+        s.addWidget(self.forget)
+        self.show_drive_apps()
         s.addStretch()
         self.setup_info = label("")
         self.setup_info.setWordWrap(True)
@@ -221,6 +251,28 @@ class Desktop(Floating):
         self.check = button("Test engine and voice", self.diagnose)
         self.mic_test = button("Test mic", self.test_input)
         s.addLayout(row(self.check, self.mic_test))
+
+    def show_drive_apps(self):
+        if self.drive_apps:
+            self.drive_list.setText("Always allowed: " + ", ".join(sorted(self.drive_apps)))
+        else:
+            self.drive_list.setText("No app is always allowed. Drive asks the first time you use an app.")
+        self.forget.setEnabled(bool(self.drive_apps or self.drive_session))
+
+    def drive_steps(self, target):
+        """How Drive may act in `target`: "all", "ask" or None (not allowed)."""
+        return self.drive_apps.get(target) or self.drive_session.get(target)
+
+    def save_drive_apps(self):
+        self.prefs.setValue("drive-apps", json.dumps(self.drive_apps, sort_keys=True))
+        self.prefs.sync()
+        self.show_drive_apps()
+
+    def forget_drive_apps(self):
+        self.drive_apps, self.drive_session = {}, {}
+        self.prefs.remove("drive-apps")
+        self.prefs.sync()
+        self.show_drive_apps()
 
     def sources(self):
         pick = self.prefs.value("microphone", "")
@@ -538,9 +590,7 @@ class Desktop(Floating):
         text = self.entry.text().strip()
         target = self.target.text().strip()
         mode = MODES[self.mode.currentIndex()]
-        if self.drive_ok and self.drive_ok != target:
-            self.drive_ok = None  # another app was chosen
-        if mode == "drive" and self.drive_ok != target and target:
+        if mode == "drive" and target and self.drive_steps(target) is None:
             try:
                 rt.request(text, self.spec(), mode, target, self.key.text(), consent=True)
             except ValueError as e:
@@ -550,8 +600,13 @@ class Desktop(Floating):
             steps = ask_drive(self, target, self.spec())
             if steps is None:
                 return
-            self.drive_ok, self.drive_steps = target, steps
-        allowed = self.drive_ok == target
+            if steps == "always":
+                self.drive_apps[target] = "all"
+                self.save_drive_apps()
+            else:
+                self.drive_session[target] = "all" if steps == "session" else "ask"
+                self.show_drive_apps()
+        steps = self.drive_steps(target)
         try:
             args, env = rt.request(
                 text,
@@ -559,8 +614,8 @@ class Desktop(Floating):
                 mode,
                 target,
                 self.key.text(),
-                consent=allowed,
-                ask_steps=not (mode == "drive" and allowed and self.drive_steps == "all"),
+                consent=steps is not None,
+                ask_steps=not (mode == "drive" and steps == "all"),
             )
         except ValueError as e:
             self.status("Check request", str(e))
@@ -649,7 +704,9 @@ class Desktop(Floating):
                 self.status("Command too long", "Try a shorter voice request.")
                 return
             self.entry.setText(value)
-            allowed = MODES[self.mode.currentIndex()] == "drive" and self.drive_ok == self.target.text().strip()
+            allowed = (
+                MODES[self.mode.currentIndex()] == "drive" and self.drive_steps(self.target.text().strip()) is not None
+            )
             if self.auto.isChecked() and (not self.mode.currentIndex() or allowed):
                 self.submit()
             else:
