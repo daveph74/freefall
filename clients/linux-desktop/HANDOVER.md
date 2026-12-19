@@ -85,6 +85,27 @@ Checks on the merged branch, on the first machine (Mint, X11, account umask 002;
 - **The Rust failure predated the merge, and the test is now fixed.** It failed the same way on 8e07acb. This branch's `runner.rs` stops a run whose first capture sends no frame and returns "first capture sent no frame" as its error, which the client prints before exiting with status 2. The test still looked for a printed line and discarded the error. It now checks the returned error and the `capture: no frame: NoTargetWindow` line. The earlier note that Rust passes did not include this test, which needs the real brain (`FREEFALL_PYTHON`, set by `make ci`). `client-sources.json` keeps upstream's hash for this file: it checks the upstream 8fc22dd download, and the installer runs only `--lib` tests.
 - **Not done here.** Step 4 and the release gates below. This machine has package 0.1.3 and clients up to r3 installed. 0.1.10 and r7 are on the machine described at the top of this file.
 
+### After the second merge · 19 December 2026
+
+Upstream added three commits after the first merge: 6557f21 (the Rust gate joins continued lines and gets the typed Freefall agent rule; no case left pending), 7b05b12 (the Windows deny check sees through shell obfuscation; instant scroll; Background keys wait for the screen) and 67d3757 (Background open tells the model the app stays behind; an everyday requests bench). The fork's `main` was fast-forwarded to `67d3757` and merged into `linux-desktop` without conflicts. None of the three touches a file this branch changes.
+
+Upstream did change six gate files listed in `client-sources.json` (`clients/brain/gate/src/{deny,lib,pypatterns,rules}.rs`, `clients/brain/gate/tests/backtracking.rs`, `clients/brain/pycompat/src/pattern.rs`). The list was left alone: the installer downloads and checks upstream `8fc22dd` (`REV` in `compat.py`), so the packaged client is still built from that revision's gate. Building it from the newer gate means moving `REV`, refreshing those hashes and building a new package.
+
+Checks on the merged tree, same machine and same Python 3.12 as above:
+
+| Check | Result |
+|---|---|
+| `cargo test --workspace` (no brain) | pass, 366 tests |
+| `cargo clippy --workspace --all-targets -- -D warnings` | pass |
+| `python3 -B -m unittest test_desktop` | pass, 47 tests |
+| Nested X11 e2e, with and without metacity | pass with `FREEFALL_E2E_NO_AX_ACTIONS=1` |
+| `(umask 022; make ci)` lint, schema | pass |
+| `make ci` Python | pass: 5,207 passed, 49 skipped, coverage 89.4% |
+| `make ci` Rust | pass, including all 10 brain tests and the release backtracking test |
+| `make ci` security | pass: no leaks, pins, pip-audit, cargo-deny, actionlint, zizmor, workflows, conflicts |
+
+The Rust toolchain (1.98.1, from the checksum-checked rustup-init in `compat.py`) was installed in a temporary folder that is cleared between days; reinstall it the same way before the next run.
+
 ### Remaining release gates
 
 - In a disposable Xed document, verify that pressing Esc twice during a multi-step Drive task stops it and that moving the physical mouse is detected as user takeover.
